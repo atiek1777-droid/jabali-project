@@ -1,0 +1,156 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Core = require('../core');
+const Catalog = require('../catalog');
+const { createServer } = require('../server');
+
+const setup = () => { const s = Core.createState(); Core.seedDemo(s); return s; };
+const OWNER = { admin: Core.OWNER };
+const find = (s, name) => s.products.find(p => p.name === name);
+const line = (s, name, qty = 1) => { const p = find(s, name); return { pid: p.id, vid: p.variants[0].id, qty }; };
+const buy = (s, items, extra = {}, ctx) => Core.run(s, 'placeOrder', { method: 'reserve', name: 'أحمد', phone: '777123456', items, ...extra }, ctx).result;
+
+test('الكتالوج: 80 صنفًا، 40 لكل قسم، وصورة موجودة لكل صنف', () => {
+  const s = setup();
+  assert.equal(s.products.length, 80);
+  for (const sec of ['build', 'food']) assert.equal(s.products.filter(p => p.section === sec).length, 40);
+  for (const p of s.products) assert.ok(fs.existsSync(path.join(__dirname, '../public', p.image)), p.image);
+  assert.equal(find(s, 'أسمنت الوطنية').variants[0].price, 5500);
+  assert.equal(find(s, 'حديد تسليح 12 ملم').variants[0].price, 650000);
+  assert.equal(s.settings.currency, 'ر.ي');
+});
+
+test('السعر يحسبه الخادم لا الزبون', () => {
+  const s = setup();
+  const l = line(s, 'أسمنت الوطنية', 2);
+  assert.equal(buy(s, [{ ...l, price: 1 }], { total: 1 }).orders[0].order.total, 11000);
+});
+
+test('سلة من قسمين تنقسم إلى طلبين، لكل قسم محفظته', () => {
+  const s = setup();
+  const r = buy(s, [line(s, 'أسمنت الوطنية'), line(s, 'أرز بسمتي', 2)], {
+    method: 'wallet', pay: { build: { accountId: 'acc-build', txRef: 'B-1001' }, food: { accountId: 'acc-food', txRef: 'F-2002' } }
+  });
+  assert.equal(r.orders.length, 2);
+  const by = Object.fromEntries(r.orders.map(x => [x.order.section, x.order]));
+  assert.equal(by.build.account.number, '771415763');
+  assert.equal(by.food.account.number, '772725383');
+  assert.equal(by.build.total, 5500); assert.equal(by.food.total, 18000);
+  assert.equal(by.build.group, by.food.group);
+  assert.ok(r.orders.every(x => x.key && x.order.status === 'review'));
+});
+
+test('محفظة قسم لا تُقبل لقسم آخر، ورقم العملية لا يتكرر', () => {
+  const s = setup(), items = [line(s, 'أرز بسمتي')];
+  assert.throws(() => buy(s, items, { method: 'wallet', pay: { food: { accountId: 'acc-build', txRef: 'AAAA1' } } }), /محفظة/);
+  buy(s, items, { method: 'wallet', pay: { food: { accountId: 'acc-food', txRef: 'AAAA1' } } });
+  assert.throws(() => buy(s, items, { method: 'wallet', pay: { food: { accountId: 'acc-food', txRef: 'AAAA1' } } }), /مستخدم/);
+});
+
+test('الحجز يُلغى بعد المدة، والتوصيل يحتاج عنوانًا ولا يُلغى بعد الشحن', () => {
+  const s = setup(), t = 1e12;
+  const r = buy(s, [line(s, 'أرز بسمتي')], {}, { now: t });
+  const status = now => Core.run(s, 'myOrders', { keys: [{ id: r.orders[0].order.id, key: r.orders[0].key }] }, { now }).result[0].status;
+  assert.equal(status(t + 3 * 86400000 - 1), 'reserved');
+  assert.equal(status(t + 3 * 86400000), 'expired');
+  assert.throws(() => buy(s, [line(s, 'بصل')], { fulfil: 'delivery' }), /عنوان/);
+  const d = buy(s, [line(s, 'بصل')], { fulfil: 'delivery', address: 'شارع الجامعة' }, { now: t }).orders[0].order;
+  Core.run(s, 'advanceStage', { id: d.id, from: 0 }, { ...OWNER, now: t });
+  Core.run(s, 'advanceStage', { id: d.id, from: 1 }, { ...OWNER, now: t });
+  Core.run(s, 'settings', {}, { now: t + 30 * 86400000 });
+  assert.equal(s.orders.find(o => o.id === d.id).status, 'reserved');
+});
+
+test('لا أحد يرى طلب غيره دون مفتاحه', () => {
+  const s = setup(), r = buy(s, [line(s, 'بصل')]).orders[0];
+  assert.deepEqual(Core.run(s, 'myOrders', { keys: [{ id: r.order.id, key: 'x' }] }).result, []);
+  assert.throws(() => Core.run(s, 'cancelMyOrder', { id: r.order.id, key: 'x' }));
+  assert.equal(Core.run(s, 'myOrders', { keys: [{ id: r.order.id, key: r.key }] }).result.length, 1);
+});
+
+test('صلاحيات المسؤولين: الأسعار فقط، وقسم واحد', () => {
+  const s = setup();
+  const hash = Core.weakHash;
+  const args = Core.prepare(s, 'saveAdmin', { name: 'مسؤول الغذائية', code: 'food-123', perms: ['prices'], sections: ['food'] }, 'owner-code', hash);
+  Core.run(s, 'saveAdmin', args, OWNER);
+  assert.equal(JSON.stringify(s.admins).includes('food-123'), false, 'الرمز لا يُحفظ نصًا');
+  assert.throws(() => Core.prepare(s, 'saveAdmin', { name: 'x', code: 'food-123', perms: ['prices'], sections: ['food'] }, 'owner-code', hash), /مستخدم/);
+  assert.throws(() => Core.prepare(s, 'saveAdmin', { name: 'x', code: '123', perms: ['prices'], sections: ['food'] }, 'owner-code', hash), /6/);
+  const staff = Core.login(s, 'food-123', 'owner-code', hash);
+  assert.equal(staff.name, 'مسؤول الغذائية');
+  assert.equal(Core.login(s, 'wrong', 'owner-code', hash), null);
+  assert.equal(Core.login(s, 'owner-code', 'owner-code', hash).owner, true);
+  const rice = find(s, 'أرز بسمتي'), cement = find(s, 'أسمنت الوطنية');
+  Core.run(s, 'setPrice', { pid: rice.id, vid: rice.variants[0].id, price: 9500, sale: 9000 }, { admin: staff });
+  assert.equal(rice.variants[0].price, 9500);
+  assert.throws(() => Core.run(s, 'setPrice', { pid: cement.id, vid: cement.variants[0].id, price: 1 }, { admin: staff }), /القسم/);
+  assert.throws(() => Core.run(s, 'saveProduct', { product: { section: 'food', name: 'x', variants: [{ price: 5 }] } }, { admin: staff }), /صلاحية/);
+  assert.throws(() => Core.run(s, 'deleteProduct', { id: rice.id }, { admin: staff }), /صلاحية/);
+  assert.throws(() => Core.run(s, 'saveSettings', { settings: {} }, { admin: staff }), /للمالك/);
+  assert.equal(Core.run(s, 'adminData', {}, { admin: staff }).result.orders.length, 0);
+  assert.throws(() => Core.run(s, 'adminData', {}), /سجّل/);
+});
+
+test('المالك يضيف ويحذف الأصناف، والمسؤول بصلاحية الأصناف لقسمه فقط', () => {
+  const s = setup(), hash = Core.weakHash;
+  Core.run(s, 'saveProduct', { product: { section: 'build', name: 'صنف جديد', category: 'الأسمنت', variants: [{ name: 'كيس', price: 100 }] } }, OWNER);
+  assert.equal(s.products.length, 81);
+  const staff = { admin: Core.login(s, 'k', 'k', hash) };
+  Core.run(s, 'saveAdmin', Core.prepare(s, 'saveAdmin', { name: 'ب', code: 'build-77', perms: ['products', 'orders'], sections: ['build'] }, 'k', hash), OWNER);
+  const b = { admin: Core.login(s, 'build-77', 'k', hash) };
+  Core.run(s, 'saveProduct', { product: { section: 'build', name: 'صنف ثانٍ', variants: [{ name: 'حبة', price: 5 }] } }, b);
+  assert.throws(() => Core.run(s, 'saveProduct', { product: { section: 'food', name: 'ممنوع', variants: [{ name: 'حبة', price: 5 }] } }, b), /القسم/);
+  const id = find(s, 'صنف ثانٍ').id;
+  Core.run(s, 'deleteProduct', { id }, b);
+  assert.equal(find(s, 'صنف ثانٍ'), undefined);
+  assert.ok(staff.admin.owner);
+});
+
+test('استيراد CSV يضيف ويحدّث ويبلّغ عن الأخطاء', () => {
+  const s = Core.createState();
+  const csv = 'section,category,name,variant,price,sale_price\nfood,حبوب,"أرز, بسمتي",5كجم,100,\nfood,حبوب,"أرز, بسمتي",10كجم,190,180\nx,a,b,c,1,';
+  const r = Core.run(s, 'importCsv', { csv }, OWNER).result;
+  assert.deepEqual([r.added, r.updated, r.errorCount], [1, 1, 1]);
+});
+
+test('السرعة: 20 ألف صنف، استيراد وبحث', () => {
+  const s = Core.createState();
+  const csv = 'section,category,name,variant,price\n' + Array.from({ length: 20000 }, (_, i) => `build,c${i % 30},صنف ${i},أساسي,10`).join('\n');
+  assert.equal(Core.run(s, 'importCsv', { csv }, OWNER).result.added, 20000);
+  Core.run(s, 'catalog', { section: 'all', q: 'صنف 1' });
+  const t = performance.now();
+  const r = Core.run(s, 'catalog', { section: 'all', q: 'صنف 19999' }).result;
+  const ms = performance.now() - t;
+  assert.equal(r.total, 1);
+  assert.ok(ms < 60, 'البحث بطيء: ' + ms.toFixed(1) + ' مللي ثانية');
+});
+
+test('الخادم: الدخول والصلاحيات عبر HTTP وحفظ الصور', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
+  const server = createServer({ password: 'secret-pass', dataDir: dir });
+  await new Promise(r => server.listen(0, r));
+  const base = 'http://localhost:' + server.address().port;
+  const post = (a, body, token = '') => fetch(`${base}/api/${a}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+  const ok = async (a, b, t) => { const r = await post(a, b, t); assert.equal(r.status, 200, a); return (await r.json()).result; };
+  assert.equal((await post('adminData', {})).status, 400);
+  assert.equal((await post('login', { password: 'wrong' })).status, 401);
+  const { token } = await ok('login', { password: 'secret-pass' });
+  assert.equal((await ok('catalog', { section: 'all' })).total, 80);
+  await ok('saveAdmin', { name: 'موظف', code: 'staff-999', perms: ['prices'], sections: ['food'] }, token);
+  assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir, 'db.json'))).admins).includes('staff-999'), false);
+  const staff = (await ok('login', { password: 'staff-999' })).token;
+  assert.equal((await post('saveSettings', { settings: {} }, staff)).status, 400);
+  assert.equal((await post('saveProduct', { product: {} }, staff)).status, 400);
+  const product = { section: 'food', name: 'ملح خاص', variants: [{ name: 'كيس', price: 5 }], image: 'data:image/jpeg;base64,/9j/4AAQ' };
+  await ok('saveProduct', { product }, token);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'db.json'))).products.find(p => p.name === 'ملح خاص');
+  assert.match(saved.image, /^img\//);
+  assert.equal((await fetch(`${base}/${saved.image}`)).status, 200);
+  assert.equal((await fetch(`${base}/brand/p/b01.jpg`)).status, 200);
+  assert.equal((await fetch(`${base}/data/db.json`)).status, 404);
+  assert.equal((await fetch(`${base}/../server.js`)).status, 404);
+  server.close();
+});

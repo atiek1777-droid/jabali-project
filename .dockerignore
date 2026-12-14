@@ -1,0 +1,7 @@
+data
+node_modules
+.build-outputs
+APK_DOWNLOAD
+ios
+android
+*.zip

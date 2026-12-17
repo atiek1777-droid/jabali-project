@@ -16,31 +16,15 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="splash" aria-hidden="true"><div class="art"></div><div class="foot"><svg viewBox="0 0 400 56" preserveAspectRatio="none"><path d="M0 18C110 70 260 40 400 0V56H0Z" fill="#59141c"/><path d="M0 18C110 70 260 40 400 0" fill="none" stroke="#e0b45a" stroke-width="5"/></svg>مواد غذائية .. مواد بناء<br>بجودة عالية وأسعار مناسبة<div class="spin"></div></div></div>
+<div id="splash" aria-hidden="true"><div class="logo-wrap"><img src="brand/logo.jpg" alt="" width="380" height="129"></div><div class="village"></div><div class="foot"><svg viewBox="0 0 400 56" preserveAspectRatio="none"><path d="M0 18C110 70 260 40 400 0V56H0Z" fill="#59141c"/><path d="M0 18C110 70 260 40 400 0" fill="none" stroke="#e0b45a" stroke-width="5"/></svg>مواد غذائية .. مواد بناء<br>بجودة عالية وأسعار مناسبة<div class="spin"></div></div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="wave" x="-3%" y="-15%" width="106%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.07" numOctaves="1" seed="3" result="n"><animate attributeName="baseFrequency" dur="8s" values="0.012 0.07;0.02 0.1;0.012 0.07" repeatCount="indefinite"/></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
 <a class="skip" href="#app">تخطَّ إلى المحتوى</a>
 <main id="app" tabindex="-1"></main>
 <div id="bar"></div>
 <nav id="nav" aria-label="التنقل الرئيسي"></nav>
+<div id="alert" role="alert" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="boot.js"></script>
 <script src="app.js"></script>
-
-    <script>
-      // كود التثبيت التلقائي للآيفون
-      if (window.navigator.standalone !== true && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
-        const banner = document.createElement('div');
-        banner.style.cssText = "position:fixed; bottom:0; left:0; right:0; background:#1e293b; color:white; padding:16px; text-align:center; z-index:9999; font-family:'Cairo', sans-serif; direction:rtl; box-shadow: 0 -4px 15px rgba(0,0,0,0.3); border-radius: 15px 15px 0 0; display:flex; justify-content:space-between; align-items:center;";
-        banner.innerHTML = `
-          <div style="flex:1; text-align:right;">
-            <div style="font-weight:bold; font-size:16px; margin-bottom:4px;">تثبيت التطبيق على الآيفون</div>
-            <div style="font-size:13px; color:#cbd5e1;">اضغط على زر المشاركة ⬆️ في الأسفل ثم اختر <b>"إضافة إلى الشاشة الرئيسية"</b></div>
-          </div>
-          <button onclick="this.parentElement.style.display='none'" style="background:none; border:none; color:white; font-size:24px; margin-right:15px; cursor:pointer;">&times;</button>
-        `;
-        document.body.appendChild(banner);
-      }
-    </script>
-    
 </body>
 </html>

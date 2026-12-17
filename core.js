@@ -5,7 +5,13 @@
 })(this, function (Catalog) {
   const DAY = 86400000;
   const SECTIONS = { build: 'مواد البناء', food: 'المواد الغذائية' };
-  const PROVIDERS = ['جيب', 'فلوسك', 'كاش', 'ون كاش', 'جوالي', 'مالي', 'الكريمي', 'محفظة أخرى'];
+  const PROVIDERS = ['جيب', 'فلوسك', 'ون كاش', 'إم فلوس', 'كاش', 'جوالي', 'مالي', 'الكريمي', 'محفظة أخرى'];
+  const WALLET_APPS = [
+    { id: 'jaib', name: 'جيب', url: 'https://play.google.com/store/apps/details?id=com.ahd.jaib' },
+    { id: 'floosak', name: 'فلوسك', url: 'https://play.google.com/store/apps/details?id=co.ysys.floosak' },
+    { id: 'wecash', name: 'ون كاش (WeCash)', url: 'https://play.google.com/store/apps/details?id=com.ama.wecashmobileapp' },
+    { id: 'mfloos', name: 'إم فلوس (الكريمي)', url: 'https://play.google.com/store/apps/details?id=wallet.mfloos.com.mflooswallet.customer' }
+  ];
   const PERMS = { products: 'إضافة الأصناف وتعديلها وحذفها', prices: 'تعديل الأسعار فقط', orders: 'الطلبات والفواتير', tickets: 'رسائل العملاء' };
 
   class Fail extends Error {}
@@ -16,6 +22,20 @@
     const p = digits(text(v, 30)).replace(/[^\d+]/g, '');
     need(p.replace('+', '').length >= 7, 'اكتب رقم هاتف صحيحًا');
     return p;
+  };
+  /* الأرقام اليمنية 9 خانات تبدأ بـ7، وغيرها دولية مع رمز الدولة */
+  const normPhone = v => {
+    let d = digits(text(v, 30)).replace(/[^\d]/g, '');
+    if (d.startsWith('00')) d = d.slice(2);
+    if (/^7\d{8}$/.test(d)) d = '967' + d;
+    else if (/^07\d{8}$/.test(d)) d = '967' + d.slice(1);
+    need(/^\d{8,15}$/.test(d), 'اكتب رقم هاتف صحيحًا مع رمز الدولة إن كنت خارج اليمن');
+    return d;
+  };
+  const fullName = v => {
+    const w = text(v, 80).split(/\s+/).filter(Boolean);
+    need(w.length >= 4 && w.every(x => x.length >= 2), 'اكتب الاسم الرباعي كاملًا');
+    return w.join(' ');
   };
   const money = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN; };
   const norm = s => String(s).toLowerCase().replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
@@ -38,9 +58,9 @@
       seq: 100,
       settings: {
         storeName: 'جبلي', currency: 'ر.ي', phone: '', whatsapp: '', email: '', mapUrl: '',
-        reserveDays: 3, maxActivePerPhone: 3, pickupNote: 'الاستلام من المتجر', accounts: []
+        phones: [], reserveDays: 3, maxActivePerPhone: 3, pickupNote: 'الاستلام من المتجر', accounts: []
       },
-      products: [], orders: [], tickets: [], admins: []
+      products: [], orders: [], tickets: [], admins: [], customers: [], otps: {}
     };
   }
 
@@ -62,6 +82,13 @@
     need(code !== ownerCode && !login(s, code, '', hashFn), 'هذا الرمز مستخدم. اختر رمزًا آخر');
     const salt = rand();
     return { ...args, code: undefined, salt, hash: hashFn(code, salt) };
+  }
+
+  /* الزبون من رمز جلسته */
+  function customerFor(s, token, hash = weakHash) {
+    if (!token) return null;
+    const th = hash(String(token), 't');
+    return s.customers.find(c => c.sessions.includes(th)) || null;
   }
 
   function expire(s, now) {
@@ -121,9 +148,44 @@
   };
 
   const publicActions = {
-    settings: s => {
+    settings: (s, a, now, ctx) => {
       const { maxActivePerPhone, ...pub } = s.settings;
-      return { ...pub, accounts: pub.accounts.filter(a => a.number) };
+      return { ...pub, accounts: pub.accounts.filter(x => x.number), walletApps: WALLET_APPS, me: ctx.customer ? { name: ctx.customer.name, phone: ctx.customer.phone } : null };
+    },
+
+    otpRequest(s, a, now, ctx) {
+      const ph = normPhone(a.phone);
+      const exist = s.customers.find(c => c.phone === ph);
+      const name = exist ? exist.name : fullName(a.name);
+      const o = s.otps[ph] || {};
+      need(!o.last || now - o.last > 30000, 'انتظر 30 ثانية قبل طلب رمز جديد');
+      const win = o.win && now - o.win < 900000 ? o.win : now, n = o.win === win ? o.n : 0;
+      need(n < 4, 'طلبات كثيرة. حاول بعد ربع ساعة');
+      need(ctx.sendOtp, 'خدمة رمز التأكيد غير مفعّلة بعد. تواصل مع المتجر');
+      const buf = new Uint32Array(1); globalThis.crypto.getRandomValues(buf);
+      const code = String(100000 + (buf[0] % 900000)), salt = rand();
+      s.otps[ph] = { hash: ctx.hash(code, salt), salt, exp: now + 300000, tries: 0, name, last: now, win, n: n + 1 };
+      ctx.sendOtp(ph, code);
+      return { sent: true, existing: !!exist, dev: ctx.otpDev ? code : undefined };
+    },
+
+    otpVerify(s, a, now, ctx) {
+      const ph = normPhone(a.phone), o = s.otps[ph];
+      need(o && o.exp > now, 'انتهت صلاحية الرمز. اطلب رمزًا جديدًا');
+      need(o.tries < 5, 'محاولات كثيرة. اطلب رمزًا جديدًا');
+      o.tries++;
+      need(ctx.hash(String(a.code || '').trim(), o.salt) === o.hash, 'الرمز غير صحيح');
+      delete s.otps[ph];
+      let c = s.customers.find(x => x.phone === ph);
+      if (!c) { c = { id: ++s.seq, phone: ph, name: o.name, createdAt: now, sessions: [] }; s.customers.push(c); }
+      const token = rand() + rand();
+      c.sessions = [...c.sessions.slice(-4), ctx.hash(token, 't')];
+      return { token, customer: { name: c.name, phone: c.phone } };
+    },
+
+    logout(s, a, now, ctx) {
+      if (ctx.customer) { const th = ctx.hash(ctx.customerToken, 't'); ctx.customer.sessions = ctx.customer.sessions.filter(h => h !== th); }
+      return true;
     },
 
     /* بيانات الرئيسية في طلب واحد */
@@ -158,8 +220,9 @@
       return { categories, total: list.length, items: list.slice(page * size, (page + 1) * size), more: list.length > (page + 1) * size };
     },
 
-    placeOrder(s, a, now) {
-      need(a.method === 'wallet' || a.method === 'reserve', 'اختر طريقة الدفع');
+    placeOrder(s, a, now, ctx) {
+      need(ctx.customer, 'سجّل دخولك برقم هاتفك أولًا');
+      need(['wallet', 'exchange', 'reserve'].includes(a.method), 'اختر طريقة الدفع');
       need(Array.isArray(a.items) && a.items.length && a.items.length <= 100, 'السلة فارغة');
       const bySection = {};
       for (const i of a.items) {
@@ -171,12 +234,11 @@
         (bySection[p.section] = bySection[p.section] || []).push({ pid: p.id, vid: v.id, name: p.name, variant: v.name, qty, price: price(v), image: p.image });
       }
       const base = {
-        name: text(a.name, 60), phone: phone(a.phone),
-        recipientName: text(a.recipientName, 60), recipientPhone: a.recipientPhone ? phone(a.recipientPhone) : '',
+        name: ctx.customer.name, phone: ctx.customer.phone, customerId: ctx.customer.id,
+        recipientName: text(a.recipientName, 60), recipientPhone: a.recipientPhone ? normPhone(a.recipientPhone) : '',
         currency: s.settings.currency, method: a.method, createdAt: now, updatedAt: now,
         fulfil: a.fulfil === 'delivery' ? 'delivery' : 'pickup', note: text(a.note, 300), stage: 0
       };
-      need(base.name, 'اكتب اسمك');
       base.address = base.fulfil === 'delivery' ? text(a.address, 200) : '';
       need(base.fulfil === 'pickup' || base.address.length >= 5, 'اكتب عنوان التوصيل');
       const sections = Object.keys(bySection);
@@ -184,12 +246,13 @@
       need(open + sections.length <= s.settings.maxActivePerPhone, 'لديك طلبات مفتوحة بالحد الأعلى. استلمها أو ألغها أولًا');
       const pay = a.pay || {};
       const chosen = {};
-      if (a.method === 'wallet') {
+      const kind = a.method === 'exchange' ? 'exchange' : 'wallet';
+      if (a.method !== 'reserve') {
         for (const sec of sections) {
-          const acc = s.settings.accounts.find(x => x.id === (pay[sec] || {}).accountId && x.section === sec && x.number);
-          need(acc, 'اختر محفظة التحويل لقسم ' + SECTIONS[sec]);
+          const acc = s.settings.accounts.find(x => x.id === (pay[sec] || {}).accountId && x.section === sec && x.number && (x.kind || 'wallet') === kind);
+          need(acc, (kind === 'exchange' ? 'حساب الحوالة غير متاح لقسم ' : 'اختر محفظة التحويل لقسم ') + SECTIONS[sec]);
           const ref = text((pay[sec] || {}).txRef, 40);
-          need(ref.length >= 4, 'اكتب رقم عملية التحويل لقسم ' + SECTIONS[sec]);
+          need(ref.length >= 4, (kind === 'exchange' ? 'اكتب رقم الحوالة لقسم ' : 'اكتب رقم عملية التحويل لقسم ') + SECTIONS[sec]);
           need(!s.orders.some(x => x.txRef === ref && x.account && x.account.number === acc.number && x.status !== 'rejected'), 'رقم العملية مستخدم في طلب سابق');
           chosen[sec] = { acc, ref };
         }
@@ -200,9 +263,9 @@
           const items = bySection[sec];
           const o = { ...base, section: sec, group, items, times: [now] };
           o.total = Math.round(items.reduce((t, i) => t + i.price * i.qty, 0) * 100) / 100;
-          if (a.method === 'wallet') {
+          if (a.method !== 'reserve') {
             const { acc, ref } = chosen[sec];
-            Object.assign(o, { status: 'review', account: { provider: acc.provider, number: acc.number, holder: acc.holder }, txRef: ref });
+            Object.assign(o, { status: 'review', payKind: kind, account: { kind, provider: acc.provider, number: acc.number, holder: acc.holder }, txRef: ref });
           } else Object.assign(o, { status: 'reserved', expiresAt: now + s.settings.reserveDays * DAY });
           o.id = ++s.seq; o.key = rand();
           s.orders.push(o);
@@ -211,10 +274,13 @@
       };
     },
 
-    myOrders: (s, a) => mine(s.orders, a.keys),
+    myOrders: (s, a, now, ctx) => {
+      const m = new Map((a.keys || []).slice(0, 200).map(k => [Number(k.id), k.key]));
+      return s.orders.filter(o => m.get(o.id) === o.key || (ctx.customer && o.customerId === ctx.customer.id)).map(publicOrder).reverse();
+    },
 
-    cancelMyOrder(s, a, now) {
-      const o = s.orders.find(x => x.id === Number(a.id) && x.key === a.key);
+    cancelMyOrder(s, a, now, ctx) {
+      const o = s.orders.find(x => x.id === Number(a.id) && (x.key === a.key || (ctx.customer && x.customerId === ctx.customer.id)));
       need(o && o.status === 'reserved' && !(o.stage >= 2), 'لا يمكن إلغاء هذا الطلب من التطبيق. راسل خدمة العملاء');
       o.status = 'cancelled'; o.updatedAt = now;
       return true;
@@ -260,6 +326,15 @@
         products: products.slice(0, 100), productTotal: products.length,
         admins: me.owner ? s.admins.map(({ hash, salt, ...x }) => x) : [],
         next: NEXT, providers: PROVIDERS, permNames: PERMS
+      };
+    },
+
+    feed(s, a, now, ctx) {
+      guard(ctx, 'orders');
+      const list = s.orders.filter(o => inScope(ctx, o.section)), last = list[list.length - 1];
+      return {
+        max: last ? last.id : 0, pending: list.filter(o => o.status === 'review').length, open: list.filter(o => ['review', 'reserved'].includes(o.status)).length,
+        latest: last ? { id: last.id, section: last.section, total: last.total, name: last.name, method: last.method, currency: last.currency } : null
       };
     },
 
@@ -363,10 +438,13 @@
         const number = digits(text(acc.number, 20)).replace(/[^\d]/g, '');
         need(SECTIONS[acc.section], 'اختر قسم المحفظة');
         need(!number || number.length >= 6, 'رقم المحفظة غير صحيح');
-        return { id: text(acc.id, 20) || 'a' + (++s.seq), section: acc.section, provider: PROVIDERS.includes(acc.provider) ? acc.provider : '', number, holder: text(acc.holder, 60) };
+        const kind = acc.kind === 'exchange' ? 'exchange' : 'wallet';
+        need(kind !== 'exchange' || !number || text(acc.holder, 60), 'اكتب اسم الشركة المستلمة للحوالة');
+        return { id: text(acc.id, 20) || 'a' + (++s.seq), kind, section: acc.section, provider: PROVIDERS.includes(acc.provider) ? acc.provider : '', number, holder: text(acc.holder, 60) };
       });
       Object.assign(s.settings, {
         storeName: text(x.storeName, 40) || 'جبلي', currency: text(x.currency, 20) || 'ر.ي',
+        phones: String(x.phones || '').split(/[\n,،]+/).map(v => digits(v).replace(/[^\d+]/g, '')).filter(v => v.length >= 6).slice(0, 6),
         phone: text(x.phone, 20), whatsapp: digits(text(x.whatsapp, 20)).replace(/[^\d]/g, ''), email: text(x.email, 80),
         mapUrl: /^https:\/\//.test(text(x.mapUrl, 300)) ? text(x.mapUrl, 300) : '',
         reserveDays: days, maxActivePerPhone: max, pickupNote: text(x.pickupNote, 200), accounts
@@ -399,11 +477,14 @@
     }
   };
 
-  const WRITES = new Set(['placeOrder', 'cancelMyOrder', 'openTicket', 'saveProduct', 'deleteProduct', 'setPrice', 'importCsv', 'setOrderStatus', 'advanceStage', 'replyTicket', 'saveSettings', 'saveAdmin', 'deleteAdmin']);
+  const WRITES = new Set(['placeOrder', 'cancelMyOrder', 'openTicket', 'saveProduct', 'deleteProduct', 'setPrice', 'importCsv', 'setOrderStatus', 'advanceStage', 'replyTicket', 'saveSettings', 'saveAdmin', 'deleteAdmin', 'otpRequest', 'otpVerify', 'logout']);
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
   function run(state, action, args = {}, ctx = {}) {
     const now = ctx.now || Date.now();
+    state.customers = state.customers || []; state.otps = state.otps || {};
+    ctx = { hash: weakHash, ...ctx };
+    if (!ctx.customer && ctx.customerToken) ctx.customer = customerFor(state, ctx.customerToken, ctx.hash);
     const expired = expire(state, now);
     let fn;
     if (has(publicActions, action)) fn = publicActions[action];
@@ -419,10 +500,13 @@
       s.products.push({ id: ++s.seq, ...cleanProduct(s, { section, category, name, image: 'brand/' + img + '.jpg', variants: [{ name: unit, price: pr }] }) });
     }
     s.settings.accounts = [
-      { id: 'acc-food', section: 'food', provider: '', number: '772725383', holder: '' },
-      { id: 'acc-build', section: 'build', provider: '', number: '771415763', holder: '' }
+      { id: 'acc-food', kind: 'wallet', section: 'food', provider: '', number: '772725383', holder: '' },
+      { id: 'acc-build', kind: 'wallet', section: 'build', provider: '', number: '771415763', holder: '' },
+      { id: 'ex-food', kind: 'exchange', section: 'food', provider: '', number: '', holder: '' },
+      { id: 'ex-build', kind: 'exchange', section: 'build', provider: '', number: '', holder: '' }
     ];
+    Object.assign(s.settings, { phones: ['772725383', '771415763', '771622685'], whatsapp: '967772725383', email: 'jabali.store.help@gmail.com' });
   }
 
-  return { createState, run, login, prepare, weakHash, seedDemo, Fail, SECTIONS, PROVIDERS, PERMS, price, OWNER };
+  return { createState, run, login, prepare, weakHash, customerFor, normPhone, WALLET_APPS, seedDemo, Fail, SECTIONS, PROVIDERS, PERMS, price, OWNER };
 });

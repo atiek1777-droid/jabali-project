@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const Core = require('./core');
 
-function createServer({ password, dataDir, seed = true }) {
+function createServer({ password, dataDir, seed = true, otpMode = process.env.OTP_MODE || '', env = process.env }) {
   if (!password || password.length < 8) throw new Error('ضع ADMIN_PASSWORD من 8 أحرف على الأقل');
   const imgDir = path.join(dataDir, 'img');
   fs.mkdirSync(imgDir, { recursive: true });
@@ -21,6 +21,18 @@ function createServer({ password, dataDir, seed = true }) {
   save();
 
   const hashFn = (code, salt) => crypto.scryptSync(code, salt, 32).toString('hex');
+  const fast = (v, salt) => crypto.createHash('sha256').update(salt + '|' + v).digest('hex');
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => { if (!r.ok) console.error('webhook', r.status); }).catch(e => console.error('webhook', e.message));
+  /* رمز التأكيد: عبر بوابة رسائل يحدّدها المالك (OTP_WEBHOOK_URL)، أو وضع تجريبي يعرض الرمز على الشاشة */
+  const sendOtp = env.OTP_WEBHOOK_URL
+    ? (phone, code) => post(env.OTP_WEBHOOK_URL, { phone, message: `رمز التأكيد لمتجر جبلي: ${code}` })
+    : otpMode === 'dev' ? () => {} : undefined;
+  /* إشعار الكاشير على الهاتف: تيليجرام و/أو رابط ويب هوك */
+  const notify = text => {
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) post(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.TELEGRAM_CHAT_ID, text });
+    if (env.NOTIFY_WEBHOOK_URL) post(env.NOTIFY_WEBHOOK_URL, { text });
+  };
   const sessions = new Map();
   const attempts = new Map();
 
@@ -88,10 +100,20 @@ function createServer({ password, dataDir, seed = true }) {
           sessions.set(t, { admin: who, exp: Date.now() + 12 * 3600000 });
           return send(res, 200, JSON.stringify({ result: { token: t, name: who.name } }));
         }
+        if (m[1] === 'otpRequest') {
+          const ip = 'otp:' + req.socket.remoteAddress;
+          let a = attempts.get(ip);
+          if (!a || a.until < Date.now()) a = { n: 0, until: Date.now() + 15 * 60000 };
+          if (++a.n > 12) return send(res, 429, '{"error":"طلبات كثيرة. حاول بعد ربع ساعة"}');
+          attempts.set(ip, a);
+        }
         if (m[1] === 'saveProduct' && admin) storeImage(args);
         args = Core.prepare(state, m[1], args, password, hashFn);
-        const { result, changed } = Core.run(state, m[1], args, { admin });
+        const { result, changed } = Core.run(state, m[1], args, { admin, hash: fast, customerToken: String(req.headers['x-customer'] || ''), sendOtp, otpDev: otpMode === 'dev' && !env.OTP_WEBHOOK_URL });
         if (changed) save();
+        if (m[1] === 'placeOrder') for (const { order: o } of result.orders) {
+          notify(`🔔 طلب جديد #${o.id} (${Core.SECTIONS[o.section]})\nالعميل: ${o.name} ${o.phone}\nالإجمالي: ${o.total} ${o.currency}\nالدفع: ${o.method === 'reserve' ? 'عند الاستلام' : (o.payKind === 'exchange' ? 'حوالة صرافة ' : 'محفظة ') + o.account.number + ' عملية ' + o.txRef}`);
+        }
         send(res, 200, JSON.stringify({ result }));
       } catch (e) {
         if (e instanceof Core.Fail) return send(res, 400, JSON.stringify({ error: e.message }));

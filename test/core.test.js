@@ -11,12 +11,23 @@ const setup = () => { const s = Core.createState(); Core.seedDemo(s); return s; 
 const OWNER = { admin: Core.OWNER };
 const find = (s, name) => s.products.find(p => p.name === name);
 const line = (s, name, qty = 1) => { const p = find(s, name); return { pid: p.id, vid: p.variants[0].id, qty }; };
-const buy = (s, items, extra = {}, ctx) => Core.run(s, 'placeOrder', { method: 'reserve', name: 'أحمد', phone: '777123456', items, ...extra }, ctx).result;
+const login = (s, name = 'أحمد علي محمد الجبلي', phone = '777123456') => {
+  const ctx = { sendOtp: () => {}, otpDev: true };
+  const r = Core.run(s, 'otpRequest', { phone, name }, ctx).result;
+  return Core.run(s, 'otpVerify', { phone, code: r.dev }, ctx).result;
+};
+const buy = (s, items, extra = {}, ctx = {}) => {
+  if (!ctx.customer && !ctx.customerToken) { s._t = s._t || login(s).token; ctx = { ...ctx, customerToken: s._t }; }
+  return Core.run(s, 'placeOrder', { method: 'reserve', items, ...extra }, ctx).result;
+};
 
-test('الكتالوج: 80 صنفًا، 40 لكل قسم، وصورة موجودة لكل صنف', () => {
+test('الكتالوج: 77 صنفًا (40 بناء و37 غذائية جملة)، بلا خضروات، وصورة لكل صنف', () => {
   const s = setup();
-  assert.equal(s.products.length, 80);
-  for (const sec of ['build', 'food']) assert.equal(s.products.filter(p => p.section === sec).length, 40);
+  assert.equal(s.products.length, 77);
+  assert.equal(s.products.filter(p => p.section === 'build').length, 40);
+  assert.equal(s.products.filter(p => p.section === 'food').length, 37);
+  for (const n of ['طماطم', 'بطاطس', 'بصل']) assert.equal(find(s, n), undefined);
+  assert.equal(find(s, 'أرز بسمتي').variants[0].price, 45000);
   for (const p of s.products) assert.ok(fs.existsSync(path.join(__dirname, '../public', p.image)), p.image);
   assert.equal(find(s, 'أسمنت الوطنية').variants[0].price, 5500);
   assert.equal(find(s, 'حديد تسليح 12 ملم').variants[0].price, 650000);
@@ -38,7 +49,7 @@ test('سلة من قسمين تنقسم إلى طلبين، لكل قسم محف
   const by = Object.fromEntries(r.orders.map(x => [x.order.section, x.order]));
   assert.equal(by.build.account.number, '771415763');
   assert.equal(by.food.account.number, '772725383');
-  assert.equal(by.build.total, 5500); assert.equal(by.food.total, 18000);
+  assert.equal(by.build.total, 5500); assert.equal(by.food.total, 90000);
   assert.equal(by.build.group, by.food.group);
   assert.ok(r.orders.every(x => x.key && x.order.status === 'review'));
 });
@@ -56,8 +67,8 @@ test('الحجز يُلغى بعد المدة، والتوصيل يحتاج عن
   const status = now => Core.run(s, 'myOrders', { keys: [{ id: r.orders[0].order.id, key: r.orders[0].key }] }, { now }).result[0].status;
   assert.equal(status(t + 3 * 86400000 - 1), 'reserved');
   assert.equal(status(t + 3 * 86400000), 'expired');
-  assert.throws(() => buy(s, [line(s, 'بصل')], { fulfil: 'delivery' }), /عنوان/);
-  const d = buy(s, [line(s, 'بصل')], { fulfil: 'delivery', address: 'شارع الجامعة' }, { now: t }).orders[0].order;
+  assert.throws(() => buy(s, [line(s, 'سكر أبيض')], { fulfil: 'delivery' }), /عنوان/);
+  const d = buy(s, [line(s, 'سكر أبيض')], { fulfil: 'delivery', address: 'شارع الجامعة' }, { now: t }).orders[0].order;
   Core.run(s, 'advanceStage', { id: d.id, from: 0 }, { ...OWNER, now: t });
   Core.run(s, 'advanceStage', { id: d.id, from: 1 }, { ...OWNER, now: t });
   Core.run(s, 'settings', {}, { now: t + 30 * 86400000 });
@@ -65,7 +76,7 @@ test('الحجز يُلغى بعد المدة، والتوصيل يحتاج عن
 });
 
 test('لا أحد يرى طلب غيره دون مفتاحه', () => {
-  const s = setup(), r = buy(s, [line(s, 'بصل')]).orders[0];
+  const s = setup(), r = buy(s, [line(s, 'سكر أبيض')]).orders[0];
   assert.deepEqual(Core.run(s, 'myOrders', { keys: [{ id: r.order.id, key: 'x' }] }).result, []);
   assert.throws(() => Core.run(s, 'cancelMyOrder', { id: r.order.id, key: 'x' }));
   assert.equal(Core.run(s, 'myOrders', { keys: [{ id: r.order.id, key: r.key }] }).result.length, 1);
@@ -97,7 +108,7 @@ test('صلاحيات المسؤولين: الأسعار فقط، وقسم واح
 test('المالك يضيف ويحذف الأصناف، والمسؤول بصلاحية الأصناف لقسمه فقط', () => {
   const s = setup(), hash = Core.weakHash;
   Core.run(s, 'saveProduct', { product: { section: 'build', name: 'صنف جديد', category: 'الأسمنت', variants: [{ name: 'كيس', price: 100 }] } }, OWNER);
-  assert.equal(s.products.length, 81);
+  assert.equal(s.products.length, 78);
   const staff = { admin: Core.login(s, 'k', 'k', hash) };
   Core.run(s, 'saveAdmin', Core.prepare(s, 'saveAdmin', { name: 'ب', code: 'build-77', perms: ['products', 'orders'], sections: ['build'] }, 'k', hash), OWNER);
   const b = { admin: Core.login(s, 'build-77', 'k', hash) };
@@ -130,7 +141,7 @@ test('السرعة: 20 ألف صنف، استيراد وبحث', () => {
 
 test('الخادم: الدخول والصلاحيات عبر HTTP وحفظ الصور', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
-  const server = createServer({ password: 'secret-pass', dataDir: dir });
+  const server = createServer({ password: 'secret-pass', dataDir: dir, otpMode: 'dev', env: {} });
   await new Promise(r => server.listen(0, r));
   const base = 'http://localhost:' + server.address().port;
   const post = (a, body, token = '') => fetch(`${base}/api/${a}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
@@ -138,7 +149,7 @@ test('الخادم: الدخول والصلاحيات عبر HTTP وحفظ ال�
   assert.equal((await post('adminData', {})).status, 400);
   assert.equal((await post('login', { password: 'wrong' })).status, 401);
   const { token } = await ok('login', { password: 'secret-pass' });
-  assert.equal((await ok('catalog', { section: 'all' })).total, 80);
+  assert.equal((await ok('catalog', { section: 'all' })).total, 77);
   await ok('saveAdmin', { name: 'موظف', code: 'staff-999', perms: ['prices'], sections: ['food'] }, token);
   assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir, 'db.json'))).admins).includes('staff-999'), false);
   const staff = (await ok('login', { password: 'staff-999' })).token;
@@ -153,4 +164,49 @@ test('الخادم: الدخول والصلاحيات عبر HTTP وحفظ ال�
   assert.equal((await fetch(`${base}/data/db.json`)).status, 404);
   assert.equal((await fetch(`${base}/../server.js`)).status, 404);
   server.close();
+});
+
+test('التسجيل برقم الهاتف والاسم الرباعي ورمز التأكيد، والطلب يحتاج دخولًا', () => {
+  const s = setup(), ctx = { sendOtp: () => {}, otpDev: true };
+  assert.throws(() => Core.run(s, 'placeOrder', { method: 'reserve', items: [line(s, 'سكر أبيض')] }, {}), /سجّل/);
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '777123456', name: 'علي أحمد' }, ctx), /الرباعي/);
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '123', name: 'علي أحمد محمد الجبلي' }, ctx), /هاتف/);
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '777123456', name: 'علي أحمد محمد الجبلي' }, {}), /غير مفعّلة/);
+  const r = Core.run(s, 'otpRequest', { phone: '777123456', name: 'علي أحمد محمد الجبلي' }, ctx).result;
+  assert.match(r.dev, /^\d{6}$/);
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '777123456', name: 'علي أحمد محمد الجبلي' }, ctx), /30 ثانية/);
+  assert.throws(() => Core.run(s, 'otpVerify', { phone: '777123456', code: '000000' }, ctx), /غير صحيح/);
+  const v = Core.run(s, 'otpVerify', { phone: '777123456', code: r.dev }, ctx).result;
+  assert.equal(v.customer.phone, '967777123456');
+  assert.equal(JSON.stringify(s.customers).includes(v.token), false, 'الرمز لا يُحفظ نصًا');
+  assert.throws(() => Core.run(s, 'otpVerify', { phone: '777123456', code: r.dev }, ctx), /انتهت/);
+  const me = Core.run(s, 'settings', {}, { customerToken: v.token }).result.me;
+  assert.equal(me.name, 'علي أحمد محمد الجبلي');
+  const o = Core.run(s, 'placeOrder', { method: 'reserve', items: [line(s, 'سكر أبيض')] }, { customerToken: v.token }).result.orders[0].order;
+  assert.equal(o.phone, '967777123456');
+  assert.equal(Core.run(s, 'myOrders', { keys: [] }, { customerToken: v.token }).result.length, 1, 'طلباته تظهر من أي جهاز');
+  Core.run(s, 'logout', {}, { customerToken: v.token });
+  assert.equal(Core.run(s, 'settings', {}, { customerToken: v.token }).result.me, null);
+});
+
+test('حوالة الصرافة: تحتاج حساب شركة، وتظهر في الطلب', () => {
+  const s = setup(), items = [line(s, 'سكر أبيض')];
+  assert.throws(() => buy(s, items, { method: 'exchange', pay: { food: { accountId: 'ex-food', txRef: 'TR-5555' } } }), /الحوالة/);
+  const set = Core.run(s, 'adminData', {}, OWNER).result.settings;
+  const accounts = set.accounts.map(a => a.id === 'ex-food' ? { ...a, number: '777000111', holder: 'شركة الصرافة المثال' } : a);
+  Core.run(s, 'saveSettings', { settings: { ...set, phones: '', accounts } }, OWNER);
+  const o = buy(s, items, { method: 'exchange', pay: { food: { accountId: 'ex-food', txRef: 'TR-5555' } } }).orders[0].order;
+  assert.equal(o.account.kind, 'exchange'); assert.equal(o.account.holder, 'شركة الصرافة المثال'); assert.equal(o.status, 'review');
+  assert.throws(() => buy(s, items, { method: 'wallet', pay: { food: { accountId: 'ex-food', txRef: 'TR-9999' } } }), /محفظة/);
+});
+
+test('تنبيه الكاشير: التغذية تكشف الطلب الجديد وتحترم الصلاحيات', () => {
+  const s = setup();
+  assert.equal(Core.run(s, 'feed', {}, OWNER).result.max, 0);
+  const o = buy(s, [line(s, 'أسمنت الوطنية')]).orders[0].order;
+  const f = Core.run(s, 'feed', {}, OWNER).result;
+  assert.equal(f.max, o.id); assert.equal(f.latest.section, 'build'); assert.equal(f.open, 1);
+  const food = { admin: { name: 'غذائية', owner: false, perms: ['orders'], sections: ['food'] } };
+  assert.equal(Core.run(s, 'feed', {}, food).result.max, 0);
+  assert.throws(() => Core.run(s, 'feed', {}, { admin: { name: 'س', perms: ['prices'], sections: ['food'] } }), /صلاحية/);
 });

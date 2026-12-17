@@ -6,10 +6,11 @@ window.Store = {
 };
 window.Api = {
   token: '',
+  customer: Store.get('v5:ct', ''),
   async call(action, args = {}) {
     let res, body;
     try {
-      res = await fetch('api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token }, body: JSON.stringify(args) });
+      res = await fetch('api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token, 'X-Customer': this.customer }, body: JSON.stringify(args) });
       body = await res.json();
     } catch { throw new Error('تعذّر الاتصال. تأكد من الإنترنت ثم أعد المحاولة'); }
     if (!res.ok) throw new Error(body.error);

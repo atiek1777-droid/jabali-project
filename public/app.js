@@ -4,7 +4,7 @@ const app = $('#app');
 const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SECTIONS = { build: 'مواد البناء', food: 'المواد الغذائية' };
 const STATUS = { reserved: 'محجوز، بانتظار استلامك', review: 'بانتظار تأكيد التحويل', paid: 'تم تأكيد الدفع', collected: 'تم الاستلام', cancelled: 'ملغى', expired: 'انتهت مدة الحجز', rejected: 'لم يتأكد التحويل', refunded: 'مسترجع' };
-const ACTIONS = { collected: 'تم التسليم', cancelled: 'إلغاء', paid: 'وصل المبلغ', rejected: 'لم يصل المبلغ', refunded: 'تم استرجاع المبلغ' };
+const ACTIONS = { collected: 'تم التسليم', cancelled: 'إلغاء', paid: 'تم الدفع واعتماد الطلب', rejected: 'لم يصل المبلغ', refunded: 'تم استرجاع المبلغ' };
 const TYPES = { complaint: 'شكوى', return: 'استرجاع قطعة', question: 'استفسار', message: 'رسالة' };
 const ICONS = {
   user: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-8 15-8 16 0', heart: 'M12 20S3 14.5 3 8.5C3 4 9 3 12 7c3-4 9-3 9 1.5 0 6-9 11.5-9 11.5z',
@@ -84,9 +84,11 @@ const section = (k, v) => `<a class="sec ${k}" href="#/s/${k}"><img src="${ASSET
 const bubble = f => `<a class="cat" href="#/s/${f.section}/${encodeURIComponent(f.category)}"><img src="${h(f.image)}" alt="" width="300" height="300" loading="lazy"><span>${h(f.category)}</span></a>`;
 
 const statusText = o => o.status === 'reserved' && o.fulfil === 'delivery' ? 'الدفع عند الاستلام' : STATUS[o.status];
-const payLine = o => o.method === 'wallet'
-  ? `تحويل إلى ${h(o.account.provider ? 'محفظة ' + o.account.provider + ' ' : '')}<bdi>${h(o.account.number)}</bdi>${o.txRef ? '، عملية رقم <bdi>' + h(o.txRef) + '</bdi>' : ''}`
-  : o.fulfil === 'delivery' ? 'الدفع عند الاستلام' : 'الدفع في المتجر عند الاستلام';
+const payLine = o => o.method === 'reserve'
+  ? (o.fulfil === 'delivery' ? 'الدفع عند الاستلام' : 'الدفع في المتجر عند الاستلام')
+  : o.account.kind === 'exchange'
+    ? `حوالة صرافة إلى ${h(o.account.holder)} <bdi>${h(o.account.number)}</bdi>${o.txRef ? '، رقم الحوالة <bdi>' + h(o.txRef) + '</bdi>' : ''}`
+    : `تحويل إلى ${h(o.account.provider ? 'محفظة ' + o.account.provider + ' ' : '')}<bdi>${h(o.account.number)}</bdi>${o.txRef ? '، عملية رقم <bdi>' + h(o.txRef) + '</bdi>' : ''}`;
 
 function orderCard(o, buttons) {
   const left = Math.max(1, Math.ceil((o.expiresAt - Date.now()) / 86400000));
@@ -104,8 +106,8 @@ function orderCard(o, buttons) {
 /* الفاتورة */
 const invNo = o => 'INV-' + o.id;
 function invoice(o) {
-  return `<article class="invoice"><div class="inv-head"><div><h2>${h(settings.storeName)}</h2><p class="soft">فاتورة ${SECTIONS[o.section]}</p></div>
-      <div class="inv-no"><b><bdi>${invNo(o)}</bdi></b><span class="soft">${date(o.createdAt)}</span></div></div>
+  return `<article class="invoice"><div class="inv-head"><div><h2>${h(settings.storeName)}</h2><p class="soft">${o.quote ? 'عرض سعر' : 'فاتورة'} ${SECTIONS[o.section]}</p></div>
+      <div class="inv-no"><b><bdi>${o.quote ? 'QT-' + String(o.createdAt).slice(-6) : invNo(o)}</bdi></b><span class="soft">${date(o.createdAt)}</span></div></div>
     <p><b>العميل:</b> ${h(o.name)} <bdi>${h(o.phone)}</bdi></p>
     ${o.recipientName ? `<p><b>المستلم:</b> ${h(o.recipientName)} <bdi>${h(o.recipientPhone)}</bdi></p>` : ''}
     <p><b>الاستلام:</b> ${o.fulfil === 'delivery' ? 'توصيل إلى ' + h(o.address) : 'من المتجر'}</p>
@@ -113,13 +115,13 @@ function invoice(o) {
     ${o.items.map(i => `<tr><td>${h(i.name)}<br><span class="soft">${h(i.variant)}</span></td><td>${i.qty}</td><td>${Number(i.price).toLocaleString('en')}</td><td>${Number(i.price * i.qty).toLocaleString('en')}</td></tr>`).join('')}
     </tbody></table>
     <p class="total"><span>الإجمالي</span><b>${Number(o.total).toLocaleString('en')} ${h(o.currency)}</b></p>
-    <p><b>الدفع:</b> ${payLine(o)}</p><p><span class="badge">${icon(BADGE[o.status])}${statusText(o)}</span></p></article>`;
+    ${o.quote ? '<p class="soft">الأسعار قابلة للتغيير حتى تأكيد الطلب.</p>' : `<p><b>الدفع:</b> ${payLine(o)}</p><p><span class="badge">${icon(BADGE[o.status])}${statusText(o)}</span></p>`}</article>`;
 }
 function invoiceText(o) {
   const n = x => Number(x).toLocaleString('en');
   return [`${settings.storeName} - فاتورة ${SECTIONS[o.section]}`, `رقم الفاتورة: ${invNo(o)}`, `التاريخ: ${date(o.createdAt)}`, `العميل: ${o.name} ${o.phone}`, '',
     ...o.items.map(i => `${i.qty} × ${i.name} (${i.variant}) = ${n(i.price * i.qty)}`), '', `الإجمالي: ${n(o.total)} ${o.currency}`,
-    o.method === 'wallet' ? `الدفع: تحويل إلى ${o.account.number}${o.txRef ? '، عملية ' + o.txRef : ''}` : 'الدفع: عند الاستلام', `الحالة: ${statusText(o)}`].join('\n');
+    o.method === 'reserve' ? 'الدفع: عند الاستلام' : `الدفع: ${o.account.kind === 'exchange' ? 'حوالة إلى ' + o.account.holder + ' ' : 'تحويل إلى '}${o.account.number}${o.txRef ? '، رقم ' + o.txRef : ''}`, `الحالة: ${statusText(o)}`].join('\n');
 }
 
 const pages = {
@@ -134,7 +136,7 @@ const pages = {
         <a class="banner" href="#/offers"><div><b>مواد غذائية ومواد بناء</b><span>بجودة عالية وأسعار مناسبة</span></div>${d.items.slice(0, 3).map(p => `<img src="${h(p.image)}" alt="" width="64" height="64">`).join('')}</a>
         <h2 class="star">${icon('star')} أقسام مميزة</h2><div class="cats">${d.featured.map(bubble).join('')}</div>
         <h2>${d.sale ? 'أحدث العروض' : 'أحدث الأصناف'}</h2><div class="rail">${d.items.map(card).join('')}</div>
-        ${credit()}</div>`;
+        </div>`;
   },
 
   async offers() {
@@ -183,44 +185,64 @@ const pages = {
         <button data-act="remove" data-n="${n}" aria-label="احذف من السلة">${icon('trash')}</button></div></div>
       ${pic({ image: i.image, name: i.name })}</div>`).join('')}
       <p class="total"><span>إجمالي السلة</span><b>${money(total)}</b></p>
-      ${selected().length ? `<a class="btn main wide" href="#/checkout">${icon('lock')}إتمام الطلب</a>` : '<p class="soft">اختر صنفًا واحدًا على الأقل لإتمام الطلب</p>'}`;
+      ${selected().length ? `<a class="btn main wide" href="#/checkout">${icon('lock')}إتمام الطلب</a><a class="btn wide" href="#/quote">${icon('doc')}تصدير السلة كفاتورة PDF</a>` : '<p class="soft">اختر صنفًا واحدًا على الأقل لإتمام الطلب</p>'}`;
+  },
+
+  async login() {
+    const o = view.otp || { step: 1 };
+    return `${head('تسجيل الدخول', '#/')}<p class="soft">سجّل برقم هاتفك لإتمام الطلب. نرسل لك رمز تأكيد من 6 أرقام.</p>
+      ${o.step === 1 ? `${field('lname', 'الاسم الرباعي (للتسجيل لأول مرة)', form.lname, 'autocomplete="name"')}${field('lphone', 'رقم الهاتف (مع رمز الدولة إن كنت خارج اليمن)', form.lphone, 'type="tel" autocomplete="tel"')}
+        <button class="main wide" data-act="otpSend">إرسال رمز التأكيد</button>`
+      : `<p>أُرسل الرمز إلى <bdi>${h(o.phone)}</bdi></p>${o.dev ? `<p class="demo">رمز تجريبي (وضع التجربة): <b>${h(o.dev)}</b></p>` : ''}
+        ${field('lcode', 'رمز التأكيد', '', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"')}
+        <button class="main wide" data-act="otpCheck">تأكيد ودخول</button><button class="wide" data-act="otpBack">تغيير الرقم</button>`}`;
   },
 
   async checkout() {
     if (!selected().length) return pages.cart();
+    if (!settings.me) { view.next = '#/checkout'; return pages.login(); }
     const totals = sectionTotals(), secs = Object.keys(totals);
     const total = secs.reduce((t, k) => t + totals[k], 0);
-    const accounts = k => settings.accounts.filter(a => a.section === k);
-    const walletOk = secs.every(k => accounts(k).length);
-    const method = form.method === 'wallet' && walletOk ? 'wallet' : 'reserve';
+    const accs = (k, kind) => settings.accounts.filter(a => a.section === k && (a.kind || 'wallet') === kind);
+    const avail = kind => secs.every(k => accs(k, kind).length);
+    let method = form.method;
+    if (!['wallet', 'exchange', 'reserve'].includes(method) || (method !== 'reserve' && !avail(method))) method = avail('wallet') ? 'wallet' : 'reserve';
     const fulfil = form.fulfil === 'delivery' ? 'delivery' : 'pickup';
     const opt = (name, value, on, title, sub) => `<label class="opt"><input type="radio" name="${name}" value="${value}" ${on ? 'checked' : ''}><span><b>${title}</b>${sub ? `<br><span class="soft">${sub}</span>` : ''}</span></label>`;
     const way = (value, i, title) => `<label class="way">${icon(i)}<b>${title}</b><input type="radio" name="fulfil" value="${value}" ${fulfil === value ? 'checked' : ''}></label>`;
-    const wallet = k => {
-      const list = accounts(k), pick = list.find(a => a.id === form['acc_' + k]) || list[0];
-      return `<div class="row"><h3>${SECTIONS[k]}: حوّل ${money(totals[k])}</h3>
-        ${list.length > 1 ? list.map(a => opt('acc_' + k, a.id, a === pick, a.provider ? 'محفظة ' + h(a.provider) : 'المحفظة', `<bdi>${h(a.number)}</bdi>`)).join('') : ''}
-        <p>إلى الرقم:</p><p class="account"><bdi>${h(pick.number)}</bdi></p><p class="soft">${h(pick.provider ? 'محفظة ' + pick.provider : 'أي محفظة إلكترونية يمنية')}${pick.holder ? ' · ' + h(pick.holder) : ''}</p>
+    const pay = (k, kind) => {
+      const list = accs(k, kind), pick = list.find(a => a.id === form['acc_' + k]) || list[0], ex = kind === 'exchange';
+      return `<div class="row"><h3>${SECTIONS[k]}: ${ex ? 'احوّل عبر أي صرّافة' : 'حوّل'} ${money(totals[k])}</h3>
+        ${list.length > 1 ? list.map(a => opt('acc_' + k, a.id, a === pick, h(ex ? a.holder : (a.provider ? 'محفظة ' + a.provider : 'المحفظة')), `<bdi>${h(a.number)}</bdi>`)).join('') : ''}
+        ${ex ? `<p>اسم الشركة المستلمة:</p><p class="account">${h(pick.holder)}</p><p>رقم الاستلام:</p><p class="account"><bdi>${h(pick.number)}</bdi></p>`
+             : `<p>إلى الرقم:</p><p class="account"><bdi>${h(pick.number)}</bdi></p><p class="soft">${h(pick.provider ? 'محفظة ' + pick.provider : 'أي محفظة إلكترونية يمنية')}${pick.holder ? ' · ' + h(pick.holder) : ''}</p>`}
         <button data-act="copy" data-v="${h(pick.number)}">${icon('copy')}نسخ الرقم</button>
-        ${field('tx_' + k, 'رقم عملية التحويل', form['tx_' + k], 'autocomplete="off"')}</div>`;
+        ${field('tx_' + k, ex ? 'رقم الحوالة' : 'رقم عملية التحويل', form['tx_' + k], 'autocomplete="off"')}</div>`;
     };
     return `${head('إتمام الطلب', '#/cart')}
+      <p class="soft">الطلب باسم: <b>${h(settings.me.name)}</b> · <bdi>${h(settings.me.phone)}</bdi></p>
       <fieldset><legend>طريقة الاستلام</legend><div class="ways">${way('delivery', 'truck', 'التوصيل')}${way('pickup', 'store', 'الاستلام من المتجر')}</div></fieldset>
       ${fulfil === 'delivery' ? field('address', 'عنوان التوصيل', form.address, 'autocomplete="street-address"') : ''}
-      <h2>بياناتك</h2>
-      ${field('name', 'اسمك', form.name, 'autocomplete="name"')}
-      ${field('phone', 'رقم هاتفك (مع رمز الدولة إن كنت خارج البلد)', form.phone, 'type="tel" autocomplete="tel"')}
       ${field('recipientName', 'اسم المستلم، إن لم يكن أنت', form.recipientName)}
       ${field('recipientPhone', 'رقم المستلم', form.recipientPhone, 'type="tel"')}
       <fieldset><legend>طريقة الدفع</legend>
-        ${opt('method', 'wallet', method === 'wallet', 'تحويل عبر محفظة إلكترونية', 'أي محفظة يمنية، ثم نؤكد وصول المبلغ' + (secs.length > 1 ? '. لكل قسم رقم محفظة خاص به' : ''))}
+        ${avail('wallet') ? opt('method', 'wallet', method === 'wallet', 'تحويل عبر محفظة إلكترونية', 'جيب، فلوسك، ون كاش، إم فلوس وغيرها' + (secs.length > 1 ? '. لكل قسم رقم خاص به' : '')) : ''}
+        ${avail('exchange') ? opt('method', 'exchange', method === 'exchange', 'حوالة عبر أي صرّافة إلى حساب الشركة', 'اسم الشركة ورقمها حسب القسم') : ''}
         ${opt('method', 'reserve', method === 'reserve', fulfil === 'delivery' ? 'الدفع عند الاستلام' : 'احجز وادفع في المتجر', 'يُلغى الطلب إن لم يُجهَّز للشحن أو يُستلم خلال ' + h(settings.reserveDays) + ' أيام')}</fieldset>
-      ${method === 'wallet' ? secs.map(wallet).join('') : ''}
-      ${!walletOk ? '<p class="soft">الدفع بالمحفظة غير متاح الآن لأحد الأقسام. اختر الدفع عند الاستلام.</p>' : ''}
+      ${method === 'wallet' ? `<p class="soft">افتح تطبيق محفظتك لإجراء التحويل:</p><div class="wapps">${settings.walletApps.map(w => `<a class="wapp" href="${h(w.url)}" target="_blank" rel="noopener"><i>${h(w.name[0])}</i><b>${h(w.name)}</b><small>فتح التطبيق</small></a>`).join('')}</div>` : ''}
+      ${method !== 'reserve' ? secs.map(k => pay(k, method)).join('') : ''}
       <label>ملاحظات إضافية (اختياري)<textarea id="note" placeholder="اكتب ملاحظاتك هنا...">${h(form.note)}</textarea></label>
       ${secs.length > 1 ? `<p class="soft">سلتك من قسمين، فتصلك فاتورتان منفصلتان.</p>` : ''}
       <p class="total"><span>الإجمالي</span><b>${money(total)}</b></p>
       <button class="main wide" data-act="order">${icon('check')}تأكيد الطلب</button>`;
+  },
+
+  async quote() {
+    const secs = [...new Set(selected().map(i => i.section))];
+    if (!secs.length) return pages.cart();
+    const orders = secs.map(k => { const items = selected().filter(i => i.section === k); return { quote: true, id: 0, section: k, name: settings.me?.name || '', phone: settings.me?.phone || '', items, total: items.reduce((t, i) => t + i.price * i.qty, 0), currency: settings.currency, createdAt: Date.now(), method: 'reserve', fulfil: 'pickup', status: 'reserved', stage: 0 }; });
+    view.invoices = orders;
+    return `${head('عرض سعر', '#/cart')}${orders.map(invoice).join('')}<button class="main wide" data-act="printInvoice">${icon('doc')}تصدير PDF (فاتورة رول)</button><a class="btn wide" href="#/checkout">${icon('lock')}إتمام الطلب</a>`;
   },
 
   async invoice(ids) {
@@ -229,7 +251,8 @@ const pages = {
     view.invoices = orders;
     if (!orders.length) return head('الفاتورة', '#/orders') + empty('لم نجد هذه الفاتورة', browse, 'doc');
     return `${head(orders.length > 1 ? 'الفواتير' : 'الفاتورة', '#/orders')}${orders.map(invoice).join('')}
-      <button class="main wide" data-act="shareInvoice">${icon('share')}إرسال الفاتورة واتساب</button>
+      <button class="main wide" data-act="printInvoice">${icon('doc')}تصدير PDF (فاتورة رول)</button>
+      <button class="wide" data-act="shareInvoice">${icon('share')}إرسال الفاتورة للمتجر عبر واتساب</button>
       <button class="wide" data-act="copyInvoice">${icon('copy')}نسخ الفاتورة</button>
       <a class="btn wide" href="#/track/${orders[0].id}">${icon('truck')}متابعة الطلب</a>`;
   },
@@ -262,9 +285,11 @@ const pages = {
   },
 
   async account() {
-    return `${head('حسابي', '#/')}<p class="soft">تُحفظ بياناتك على هذا الجهاز لتعبئة طلباتك.</p>
-      ${field('name', 'اسمك', form.name)}${field('phone', 'رقم هاتفك', form.phone, 'type="tel"')}${field('address', 'عنوانك', form.address)}
-      <a class="btn main wide" href="#/orders">${icon('list')}طلباتي</a><a class="btn wide" href="#/contact">${icon('headset')}رسائلي وخدمة العملاء</a>`;
+    if (!settings.me) { view.next = '#/account'; return pages.login(); }
+    return `${head('حسابي', '#/')}<div class="row"><b>${h(settings.me.name)}</b><p class="soft"><bdi>${h(settings.me.phone)}</bdi></p></div>
+      ${field('address', 'عنوانك المفضل للتوصيل', form.address)}
+      <a class="btn main wide" href="#/orders">${icon('list')}طلباتي</a><a class="btn wide" href="#/contact">${icon('headset')}رسائلي وخدمة العملاء</a>
+      <button class="bad wide" data-act="logoutCustomer">تسجيل الخروج</button>`;
   },
 
   async more() {
@@ -272,28 +297,30 @@ const pages = {
       <a class="btn wide" href="#/offers">${icon('star')}العروض</a><a class="btn wide" href="#/contact">${icon('headset')}تواصل معنا</a>
       <a class="btn wide" href="#/cart">${icon('cart')}سلة التسوق</a><a class="btn wide" href="#/about">${icon('info')}حول التطبيق</a>
       <a class="btn wide" href="#/admin">${icon('lock')}دخول الإدارة</a>
-      <p class="soft center">${h(settings.pickupNote)}. مدة الحجز ${h(settings.reserveDays)} أيام.</p>${credit()}`;
+      <p class="soft center">${h(settings.pickupNote)}. مدة الحجز ${h(settings.reserveDays)} أيام.</p>`;
   },
 
   async about() {
-    return `${head('حول التطبيق', '#/more')}<div class="center about"><img src="${ASSET('logo.jpg')}" alt="${h(settings.storeName)}" width="196" height="58">
-      <h2>${h(settings.storeName)}</h2><p class="soft">مواد غذائية ومواد بناء، بجودة عالية وأسعار مناسبة.<br>اطلب أو احجز من جوالك وادفع عبر أي محفظة إلكترونية يمنية.</p>
-      <p class="soft">الإصدار 4.0</p></div>${credit()}`;
+    return `${head('حول التطبيق', '#/more')}<div class="center about"><img src="${ASSET('logo.jpg')}" alt="${h(settings.storeName)}" width="380" height="129">
+      <p class="soft">مواد غذائية بالجملة ومواد بناء.<br>اطلب أو احجز من جوالك وادفع عبر أي محفظة إلكترونية يمنية أو حوالة صرافة.</p>
+      <p class="soft">الإصدار 5.0</p></div>${credit()}
+      <a class="btn wide" href="https://wa.me/967779339333" target="_blank" rel="noopener">${icon('chat')}تواصل مع المطوّر عبر واتساب</a>`;
   },
 
   async contact() {
-    const s = settings;
+    const s = settings, phones = s.phones?.length ? s.phones : [s.phone].filter(Boolean);
     const link = (cls, i, label, href) => href
-      ? `<a class="${cls}" href="${h(href)}" aria-label="${label}">${icon(i)}${cls.includes('sq') ? '' : label}</a>`
+      ? `<a class="${cls}" href="${h(href)}" aria-label="${label}" target="_blank" rel="noopener">${icon(i)}${cls.includes('sq') ? '' : label}</a>`
       : `<button class="${cls}" data-act="missing" aria-label="${label}">${icon(i)}${cls.includes('sq') ? '' : label}</button>`;
-    return `${head('تواصل معنا', '#/more')}<div class="center support">${icon('headset')}<h2>خدمة العملاء</h2><p>نحن هنا لخدمتكم دائمًا</p></div>
-      ${link('btn call wide', 'phone', 'اتصل بنا', s.phone && 'tel:' + s.phone)}
+    return `${head('تواصل معنا', '#/more')}<div class="center support">${icon('headset')}<h2>خدمة العملاء والاستفسارات</h2><p>نحن هنا لخدمتكم دائمًا</p></div>
+      ${phones.map(n => `<div class="row line"><b><bdi dir="ltr">${h(n)}</bdi></b><span class="acts"><a class="btn call" href="tel:${h(n)}" aria-label="اتصال بالرقم ${h(n)}">${icon('phone')}اتصال</a><a class="btn sq wa" href="https://wa.me/${h(n.startsWith('967') ? n : '967' + n.replace(/^0/, ''))}" target="_blank" rel="noopener" aria-label="واتساب ${h(n)}">${icon('chat')}</a></span></div>`).join('')}
       <a class="btn main wide" href="#/ticket/message">${icon('mail')}أرسل رسالة</a>
       <a class="btn outline wide" href="#/ticket/complaint">${icon('pen')}إرسال شكوى</a>
       <p class="or">أو عبر</p><div class="squares">
       ${link('btn sq wa', 'chat', 'واتساب', s.whatsapp && 'https://wa.me/' + s.whatsapp)}
       ${link('btn sq', 'pin', 'موقع المتجر', s.mapUrl)}
-      ${link('btn sq', 'mail', 'البريد', s.email && 'mailto:' + s.email)}</div>`;
+      ${link('btn sq', 'mail', 'البريد', s.email && 'mailto:' + s.email)}</div>
+      ${s.email ? `<p class="soft center"><bdi>${h(s.email)}</bdi></p>` : ''}`;
   },
 
   async ticket(type) {
@@ -301,7 +328,7 @@ const pages = {
     const list = keys.length ? await Api.call('myTickets', { keys }) : [];
     return `${head(type === 'complaint' ? 'إرسال شكوى' : 'أرسل رسالة', '#/contact')}
       <label>نوع الرسالة<select id="ttype">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      ${field('tname', 'اسمك', form.name)}${field('tphone', 'رقم هاتفك', form.phone, 'type="tel"')}
+      ${field('tname', 'اسمك', settings.me?.name || form.lname)}${field('tphone', 'رقم هاتفك', settings.me?.phone || form.lphone, 'type="tel"')}
       ${field('torder', 'رقم الطلب (اختياري)', '', 'inputmode="numeric"')}
       <label>رسالتك<textarea id="tmsg"></textarea></label>
       <button class="main wide" data-act="ticket">أرسل</button>
@@ -310,7 +337,7 @@ const pages = {
   },
 
   async admin() {
-    if (!Api.token) return `${head('دخول الإدارة', '#/more')}${field('pass', 'رمز الدخول', '', 'type="password" autocomplete="off"')}<button class="main wide" data-act="login">دخول</button>`;
+    if (!Api.token) return `${head('دخول الإدارة', '#/more')}${field('pass', 'رمز الدخول', '', 'type="password" autocomplete="off"')}<button class="main wide" data-act="adminLogin">دخول</button>`;
     const d = await Api.call('adminData', { q: view.adminQ });
     view.admin = d; view.me = d.me;
     const tabs = {};
@@ -321,7 +348,7 @@ const pages = {
     if (d.me.owner) { tabs.settings = 'الإعدادات'; tabs.admins = 'المسؤولون'; }
     if (!tabs[view.tab]) view.tab = Object.keys(tabs)[0];
     const count = s => d.orders.filter(o => o.status === s).length;
-    return `${head('الإدارة · ' + h(d.me.name), '#/more', `<button class="hbtn" data-act="logout" aria-label="خروج">${icon('x')}</button>`)}
+    return `${head('الإدارة · ' + h(d.me.name), '#/more', `<button class="hbtn" data-act="adminLogout" aria-label="خروج">${icon('x')}</button>`)}
       <div class="stats"><div><b>${count('reserved')}</b>حجوزات</div><div><b>${count('review')}</b>تحويلات للتأكيد</div><div><b>${d.tickets.filter(t => t.status === 'open').length}</b>رسائل جديدة</div></div>
       <div class="chips">${Object.entries(tabs).map(([k, v]) => `<button data-act="tab" data-v="${k}" aria-pressed="${k === view.tab}">${v}</button>`).join('')}</div>` + adminTabs[view.tab](d);
   }
@@ -368,15 +395,16 @@ const adminTabs = {
     const s = d.settings;
     view.accounts = view.accounts || structuredClone(s.accounts);
     const acc = (a, i) => `<div class="row" data-i="${i}"><label>القسم<select class="a-sec">${Object.entries(SECTIONS).map(([k, v]) => `<option value="${k}" ${a.section === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>نوع الحساب<select class="a-kind"><option value="wallet" ${a.kind !== 'exchange' ? 'selected' : ''}>محفظة إلكترونية</option><option value="exchange" ${a.kind === 'exchange' ? 'selected' : ''}>حوالة صرافة (اسم الشركة ورقمها)</option></select></label>
       <label>نوع المحفظة<select class="a-prov"><option value="">غير محدد</option>${d.providers.map(p => `<option ${a.provider === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-      <label>رقم المحفظة<input class="a-num" inputmode="numeric" value="${h(a.number)}"></label><label>اسم صاحب المحفظة<input class="a-holder" value="${h(a.holder)}"></label>
+      <label>الرقم (محفظة أو استلام حوالة)<input class="a-num" inputmode="numeric" value="${h(a.number)}"></label><label>اسم صاحب الحساب أو الشركة المستلمة<input class="a-holder" value="${h(a.holder)}"></label>
       <button class="bad" data-act="delAcc" data-i="${i}">${icon('trash')}حذف الحساب</button></div>`;
     return field('sname', 'اسم المتجر', s.storeName) + field('scur', 'العملة', s.currency) +
       field('sdays', 'مدة الحجز بالأيام (2 إلى 7)', s.reserveDays, 'inputmode="numeric"') +
       field('smax', 'أقصى طلبات مفتوحة لكل رقم', s.maxActivePerPhone, 'inputmode="numeric"') + field('spick', 'ملاحظة الاستلام', s.pickupNote) +
-      '<h2>التواصل</h2>' + field('stel', 'رقم الاتصال', s.phone, 'type="tel"') + field('swa', 'واتساب مع رمز الدولة', s.whatsapp, 'type="tel"') +
+      '<h2>التواصل</h2>' + `<label>أرقام خدمة العملاء (رقم في كل سطر)<textarea id="sphones">${h((s.phones || []).join('\n'))}</textarea></label>` + field('stel', 'رقم الاتصال الاحتياطي', s.phone, 'type="tel"') + field('swa', 'واتساب مع رمز الدولة', s.whatsapp, 'type="tel"') +
       field('smail', 'البريد', s.email, 'type="email"') + field('smap', 'رابط الموقع على الخريطة (https)', s.mapUrl) +
-      '<h2>محافظ استلام الأموال</h2><p class="soft">لكل قسم رقم أو أكثر. يرى الزبون أرقام القسم الذي اشترى منه فقط.</p>' +
+      '<h2>حسابات استلام الأموال</h2><p class="soft">لكل قسم محفظة أو أكثر وحساب حوالة صرافة. يرى الزبون حسابات القسم الذي اشترى منه فقط. الحساب بلا رقم لا يظهر.</p>' +
       view.accounts.map(acc).join('') + `<button data-act="addAcc">${icon('plus')}إضافة حساب محفظة</button>` +
       '<button class="main wide" data-act="saveSettings">احفظ الإعدادات</button>';
   },
@@ -501,14 +529,69 @@ function celebrate(message) {
   d.innerHTML = `<svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="30"/><path d="M26 41l10 10 19-21"/></svg>${h(message)}`;
   document.body.append(d); setTimeout(() => d.remove(), 1900);
 }
-const waLink = text => 'https://wa.me/?text=' + encodeURIComponent(text);
+/* تنبيه الكاشير: رنين وإشعار عند وصول طلب جديد، ما دامت لوحة الإدارة مفتوحة */
+let feedTimer, lastMax = null, ringTimer, audioCtx;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume?.();
+    const t = audioCtx.currentTime;
+    [[880, 0], [660, .25], [880, .5], [660, .75]].forEach(([f, d]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'square'; o.frequency.value = f; g.gain.value = .16; o.connect(g); g.connect(audioCtx.destination); o.start(t + d); o.stop(t + d + .2);
+    });
+  } catch { /* الصوت غير متاح */ }
+}
+function stopRing() { clearInterval(ringTimer); ringTimer = null; const b = $('#alert'); if (b) b.hidden = true; document.title = 'جبلي'; }
+function ring(o) {
+  stopRing();
+  const b = $('#alert');
+  b.innerHTML = `<b>طلب جديد #${o.id} · ${SECTIONS[o.section]}</b><span>${h(o.name)} · ${Number(o.total).toLocaleString('en')} ${h(o.currency)}</span><div class="line"><button class="main" data-act="openOrders">عرض الطلب</button><button data-act="stopRing">إيقاف الرنين</button></div>`;
+  b.hidden = false; beep(); ringTimer = setInterval(beep, 2000); navigator.vibrate?.([300, 150, 300]);
+  document.title = '🔔 طلب جديد!';
+  try { if ('Notification' in window && Notification.permission === 'granted') new Notification('طلب جديد #' + o.id, { body: o.name + ' · ' + o.total + ' ' + o.currency }); } catch { /* ignore */ }
+}
+async function pollFeed() {
+  if (!Api.token) return;
+  try {
+    const f = await Api.call('feed');
+    if (lastMax === null) lastMax = f.max;
+    else if (f.max > lastMax) { lastMax = f.max; ring(f.latest); }
+  } catch { /* لا صلاحية الطلبات أو انقطاع مؤقت */ }
+}
+function startFeed() {
+  stopFeed(); lastMax = null;
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume?.(); } catch { /* ignore */ }
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  pollFeed(); feedTimer = setInterval(pollFeed, 5000);
+}
+function stopFeed() { clearInterval(feedTimer); stopRing(); }
+const waLink = (text, to = '') => 'https://wa.me/' + to + '?text=' + encodeURIComponent(text);
 const allInvoiceText = () => view.invoices.map(invoiceText).join('\n\n-----------\n\n');
 const readAccounts = () => [...document.querySelectorAll('[data-i]')].map(r => ({
-  id: view.accounts[+r.dataset.i]?.id, section: r.querySelector('.a-sec').value, provider: r.querySelector('.a-prov').value,
+  id: view.accounts[+r.dataset.i]?.id, kind: r.querySelector('.a-kind').value, section: r.querySelector('.a-sec').value, provider: r.querySelector('.a-prov').value,
   number: r.querySelector('.a-num').value, holder: r.querySelector('.a-holder').value
 }));
 
 const acts = {
+  async otpSend() {
+    const r = await Api.call('otpRequest', { phone: val('lphone'), name: val('lname') });
+    form.lname = val('lname'); form.lphone = val('lphone'); saveForm();
+    view.otp = { step: 2, phone: val('lphone'), dev: r.dev }; return render(true);
+  },
+  async otpCheck() {
+    const r = await Api.call('otpVerify', { phone: view.otp.phone, code: val('lcode') });
+    Api.customer = r.token; Store.set('v5:ct', r.token); view.otp = null; toast('تم تسجيل دخولك');
+    return location.hash.startsWith('#/login') ? go(view.next || '#/') : render();
+  },
+  otpBack() { view.otp = null; return render(true); },
+  async logoutCustomer() { await Api.call('logout'); Api.customer = ''; Store.set('v5:ct', ''); toast('تم تسجيل الخروج'); return go('#/'); },
+  printInvoice() {
+    if (window.AndroidBridge) return AndroidBridge.printInvoice(500 + view.invoices.reduce((t, o) => t + o.items.length, 0) * 90 + view.invoices.length * 260);
+    window.print();
+  },
+  stopRing() { stopRing(); },
+  openOrders() { stopRing(); view.tab = 'orders'; go('#/admin'); return render(); },
   retry: () => render(),
   cat(b) { view.cat = b.dataset.v; document.querySelectorAll('[data-act=cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); return refreshList(); },
   layout(b) { view.rows = !view.rows; b.setAttribute('aria-pressed', view.rows); $('#list').innerHTML = list(); watchMore(); },
@@ -549,9 +632,9 @@ const acts = {
   missing: () => toast('لم تُضف الإدارة هذه الوسيلة بعد'),
   async order() {
     const method = $('[name=method]:checked').value, fulfil = $('[name=fulfil]:checked').value, secs = Object.keys(sectionTotals());
-    const checks = [['name', val('name'), 'اكتب اسمك'], ['phone', val('phone').replace(/[^\d٠-٩]/g, '').length >= 7, 'اكتب رقم هاتف من 7 أرقام على الأقل']];
+    const checks = [];
     if (fulfil === 'delivery') checks.push(['address', val('address').length >= 5, 'اكتب عنوان التوصيل بوضوح']);
-    if (method === 'wallet') secs.forEach(k => checks.push(['tx_' + k, val('tx_' + k).length >= 4, 'اكتب رقم العملية من إشعار المحفظة']));
+    if (method !== 'reserve') secs.forEach(k => checks.push(['tx_' + k, val('tx_' + k).length >= 4, method === 'exchange' ? 'اكتب رقم الحوالة من إيصال الصرّاف' : 'اكتب رقم العملية من إشعار المحفظة']));
     document.querySelectorAll('.err').forEach(e => e.remove());
     const bad = checks.filter(([id, ok, msg]) => {
       const el = $('#' + id);
@@ -561,7 +644,7 @@ const acts = {
     });
     if (bad.length) return $('#' + bad[0][0]).focus();
     const pay = {};
-    if (method === 'wallet') secs.forEach(k => { pay[k] = { accountId: $(`[name=acc_${k}]:checked`)?.value || settings.accounts.find(a => a.section === k).id, txRef: val('tx_' + k) }; });
+    if (method !== 'reserve') secs.forEach(k => { pay[k] = { accountId: $(`[name=acc_${k}]:checked`)?.value || settings.accounts.find(a => a.section === k && (a.kind || 'wallet') === method && a.number).id, txRef: val('tx_' + k) }; });
     const r = await Api.call('placeOrder', { ...form, method, fulfil, address: val('address'), note: val('note'), pay, items: selected().map(({ pid, vid, qty }) => ({ pid, vid, qty })) });
     Store.set('v5:orders', [...Store.get('v5:orders', []), ...r.orders.map(x => ({ id: x.order.id, key: x.key }))]);
     cart = cart.filter(i => i.sel === false);
@@ -574,7 +657,7 @@ const acts = {
     const k = Store.get('v5:orders', []).find(x => x.id === +b.dataset.id);
     await Api.call('cancelMyOrder', k); toast('أُلغي الطلب'); return render(true);
   },
-  shareInvoice: () => { location.href = waLink(allInvoiceText()); },
+  shareInvoice: () => { window.open(waLink(allInvoiceText(), settings.whatsapp), '_blank'); },
   async copyInvoice() {
     try { await navigator.clipboard.writeText(allInvoiceText()); toast('نُسخت الفاتورة'); } catch { toast('تعذّر النسخ'); }
   },
@@ -583,12 +666,12 @@ const acts = {
     Store.set('v5:tickets', [...Store.get('v5:tickets', []), r]); toast('وصلت رسالتك'); return render();
   },
   /* الإدارة */
-  async login() { const r = await Api.call('login', { password: val('pass') }); Api.token = r.token; view.tab = 'orders'; return render(); },
-  logout() { Api.token = ''; view.me = null; return render(); },
+  async adminLogin() { const r = await Api.call('login', { password: val('pass') }); Api.token = r.token; view.tab = 'orders'; startFeed(); return render(); },
+  adminLogout() { Api.token = ''; view.me = null; stopFeed(); return render(); },
   tab(b) { view.tab = b.dataset.v; view.edit = null; view.accounts = null; view.adminEdit = null; view.adminQ = ''; return render(); },
   async status(b) { await Api.call('setOrderStatus', { id: +b.dataset.id, status: b.dataset.v }); toast('تم التحديث'); return render(true); },
   async stage(b) { await Api.call('advanceStage', { id: +b.dataset.id, from: +b.dataset.from }); toast('تم تحديث مرحلة الطلب'); return render(true); },
-  aInvoice(b) { const o = view.admin.orders.find(x => x.id === +b.dataset.id); location.href = waLink(invoiceText(o)); },
+  aInvoice(b) { const o = view.admin.orders.find(x => x.id === +b.dataset.id); window.open(waLink(invoiceText(o), o.phone), '_blank'); },
   edit(b) { view.edit = b.dataset.id ? structuredClone(view.admin.products.find(p => p.id === +b.dataset.id)) : { section: view.me.sections[0], variants: [] }; return render(); },
   closeEdit() { view.edit = null; return render(); },
   noImage() { view.edit.image = ''; return render(true); },
@@ -611,12 +694,12 @@ const acts = {
     toast('حُفظ السعر');
   },
   async reply(b) { await Api.call('replyTicket', { id: +b.dataset.id, reply: val('r' + b.dataset.id) }); toast('أُرسل الرد'); return render(true); },
-  addAcc() { view.accounts = [...readAccounts(), { section: 'food', provider: '', number: '', holder: '' }]; return render(true); },
+  addAcc() { view.accounts = [...readAccounts(), { kind: 'wallet', section: 'food', provider: '', number: '', holder: '' }]; return render(true); },
   delAcc(b) { view.accounts = readAccounts().filter((_, i) => i !== +b.dataset.i); return render(true); },
   async saveSettings() {
     await Api.call('saveSettings', { settings: {
       storeName: val('sname'), currency: val('scur'), reserveDays: val('sdays'), maxActivePerPhone: val('smax'), pickupNote: val('spick'),
-      phone: val('stel'), whatsapp: val('swa'), email: val('smail'), mapUrl: val('smap'), accounts: readAccounts()
+      phones: val('sphones'), phone: val('stel'), whatsapp: val('swa'), email: val('smail'), mapUrl: val('smap'), accounts: readAccounts()
     } });
     view.accounts = null; toast('حُفظت الإعدادات'); return render(true);
   },
@@ -647,8 +730,9 @@ document.addEventListener('click', async e => {
 let searchTimer;
 document.addEventListener('input', e => {
   const t = e.target;
+  if (/^(lname|lphone)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
   if (t.getAttribute('aria-invalid') === 'true') { t.removeAttribute('aria-invalid'); t.nextElementSibling?.classList.contains('err') && t.nextElementSibling.remove(); }
-  if (/^(name|phone|recipientName|recipientPhone|address|note|tx_\w+)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
+  if (/^(recipientName|recipientPhone|address|note|tx_\w+)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
   if (t.id === 'q') { view.q = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => refreshList().catch(x => toast(x.message)), 200); }
 });
 

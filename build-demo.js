@@ -19,7 +19,7 @@ window.ASSET = n => IMG['brand/' + n];
 (() => { const deep = v => typeof v === 'string' ? (IMG[v] || v) : Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
   const call = Api.call.bind(Api); Api.call = async (a, b) => deep(await call(a, b)); })();`;
 
-let html = read('public/index.html')
+let html = files.reduce((c, f) => c.split('brand/' + f).join(data(f)), read('public/index.html'))
   .replace(/<link rel="(manifest|icon|apple-touch-icon)"[^>]*>\n/g, '')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + files.reduce((c, f) => c.split('brand/' + f).join(data(f)), read('public/style.css')) + '</style>')
   .replace('<script src="boot.js"></script>', () => js(memory) + js(read('catalog.js')) + js(read('core.js')) + js(read('android/boot.js')) + js(after))

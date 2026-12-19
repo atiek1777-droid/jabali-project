@@ -2,11 +2,12 @@
 # يبني APK تجريبيًا (debug) بأدوات Android الرسمية دون Gradle.
 # Ubuntu: apt install aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 openjdk-17-jdk-headless zip
 # اختياري: SERVER_URL=https://your-server.example ./build-apk.sh   لربط التطبيق بالخادم (كل الأجهزة ترى البيانات نفسها)
-#          OWNER_CODE=رمز-المالك ./build-apk.sh                  رمز دخول المالك في وضع الجهاز (الافتراضي demo)
+#          OWNER_CODE=رمز-المالك ./build-apk.sh                  رمز دخول المالك في وضع الجهاز (يُولَّد عشوائيًا إن لم تحدده)
 set -euo pipefail
 cd "$(dirname "$0")"
 JAR=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
-OWNER=${OWNER_CODE:-demo}
+OWNER=${OWNER_CODE:-}
+if [ -z "${SERVER_URL:-}" ] && [ -z "$OWNER" ]; then OWNER=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n'); echo "رمز المالك لهذه النسخة (احتفظ به): $OWNER"; fi
 [[ "$OWNER" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "OWNER_CODE: أحرف وأرقام فقط"; exit 1; }
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/assets" "$OUT/classes" "$OUT/gen" .build-outputs APK_DOWNLOAD

@@ -25,9 +25,26 @@ function createServer({ password, dataDir, seed = true, otpMode = process.env.OT
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) console.error('webhook', r.status); }).catch(e => console.error('webhook', e.message));
   /* رمز التأكيد: عبر بوابة رسائل يحدّدها المالك (OTP_WEBHOOK_URL)، أو وضع تجريبي يعرض الرمز على الشاشة */
-  const sendOtp = env.OTP_WEBHOOK_URL
-    ? (phone, code) => post(env.OTP_WEBHOOK_URL, { phone, message: `رمز التأكيد لمتجر جبلي: ${code}` })
-    : otpMode === 'dev' ? () => {} : undefined;
+  const wa = { url: env.OTP_WHATSAPP_WEBHOOK_URL, token: env.WHATSAPP_TOKEN, id: env.WHATSAPP_PHONE_ID, tpl: env.WHATSAPP_OTP_TEMPLATE };
+  const dev = otpMode === 'dev';
+  const channels = [];
+  if (env.OTP_WEBHOOK_URL || dev) channels.push('sms');
+  if (wa.url || (wa.token && wa.id && wa.tpl) || dev) channels.push('whatsapp');
+  const message = code => `رمز التأكيد لمتجر جبلي: ${code}`;
+  const sendOtp = channels.length ? (phone, code, channel) => {
+    if (channel === 'whatsapp') {
+      if (wa.url) return post(wa.url, { phone, message: message(code) });
+      if (wa.token && wa.id && wa.tpl) {
+        /* واتساب Cloud API: يلزم قالب (Template) معتمد من Meta بمتغير واحد هو الرمز */
+        return fetch(`https://graph.facebook.com/v20.0/${wa.id}/messages`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + wa.token },
+          body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'template', template: { name: wa.tpl, language: { code: 'ar' }, components: [{ type: 'body', parameters: [{ type: 'text', text: code }] }] } })
+        }).then(r => { if (!r.ok) console.error('whatsapp', r.status); }).catch(e => console.error('whatsapp', e.message));
+      }
+      return;
+    }
+    if (env.OTP_WEBHOOK_URL) post(env.OTP_WEBHOOK_URL, { phone, message: message(code) });
+  } : undefined;
   /* إشعار الكاشير على الهاتف: تيليجرام و/أو رابط ويب هوك */
   const notify = text => {
     if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) post(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.TELEGRAM_CHAT_ID, text });
@@ -109,7 +126,7 @@ function createServer({ password, dataDir, seed = true, otpMode = process.env.OT
         }
         if (m[1] === 'saveProduct' && admin) storeImage(args);
         args = Core.prepare(state, m[1], args, password, hashFn);
-        const { result, changed } = Core.run(state, m[1], args, { admin, hash: fast, customerToken: String(req.headers['x-customer'] || ''), sendOtp, otpDev: otpMode === 'dev' && !env.OTP_WEBHOOK_URL });
+        const { result, changed } = Core.run(state, m[1], args, { admin, hash: fast, customerToken: String(req.headers['x-customer'] || ''), sendOtp, otpChannels: channels, otpDev: dev && !(env.OTP_WEBHOOK_URL || wa.url || wa.token) });
         if (changed) save();
         if (m[1] === 'placeOrder') for (const { order: o } of result.orders) {
           notify(`🔔 طلب جديد #${o.id} (${Core.SECTIONS[o.section]})\nالعميل: ${o.name} ${o.phone}\nالإجمالي: ${o.total} ${o.currency}\nالدفع: ${o.method === 'reserve' ? 'عند الاستلام' : (o.payKind === 'exchange' ? 'حوالة صرافة ' : 'محفظة ') + o.account.number + ' عملية ' + o.txRef}`);

@@ -30,6 +30,7 @@
     if (/^7\d{8}$/.test(d)) d = '967' + d;
     else if (/^07\d{8}$/.test(d)) d = '967' + d.slice(1);
     need(/^\d{8,15}$/.test(d), 'اكتب رقم هاتف صحيحًا مع رمز الدولة إن كنت خارج اليمن');
+    if (d.startsWith('967')) need(/^9677\d{8}$/.test(d), 'الرقم اليمني 9 أرقام يبدأ بـ7');
     return d;
   };
   const fullName = v => {
@@ -150,7 +151,8 @@
   const publicActions = {
     settings: (s, a, now, ctx) => {
       const { maxActivePerPhone, ...pub } = s.settings;
-      return { ...pub, accounts: pub.accounts.filter(x => x.number), walletApps: WALLET_APPS, me: ctx.customer ? { name: ctx.customer.name, phone: ctx.customer.phone } : null };
+      pub.phones = (pub.phones || []).map(x => (typeof x === 'string' ? { number: x, role: '' } : x));
+      return { ...pub, accounts: pub.accounts.filter(x => x.number), walletApps: WALLET_APPS, otpChannels: ctx.otpChannels || ['sms'], me: ctx.customer ? { name: ctx.customer.name, phone: ctx.customer.phone } : null };
     },
 
     otpRequest(s, a, now, ctx) {
@@ -161,11 +163,12 @@
       need(!o.last || now - o.last > 30000, 'انتظر 30 ثانية قبل طلب رمز جديد');
       const win = o.win && now - o.win < 900000 ? o.win : now, n = o.win === win ? o.n : 0;
       need(n < 4, 'طلبات كثيرة. حاول بعد ربع ساعة');
-      need(ctx.sendOtp, 'خدمة رمز التأكيد غير مفعّلة بعد. تواصل مع المتجر');
+      const channel = a.channel === 'whatsapp' ? 'whatsapp' : 'sms';
+      need(ctx.sendOtp && (ctx.otpChannels || ['sms']).includes(channel), channel === 'whatsapp' ? 'الإرسال عبر واتساب غير مفعّل بعد. اختر الرسائل النصية أو تواصل مع المتجر' : 'خدمة رمز التأكيد غير مفعّلة بعد. تواصل مع المتجر');
       const buf = new Uint32Array(1); globalThis.crypto.getRandomValues(buf);
       const code = String(100000 + (buf[0] % 900000)), salt = rand();
       s.otps[ph] = { hash: ctx.hash(code, salt), salt, exp: now + 300000, tries: 0, name, last: now, win, n: n + 1 };
-      ctx.sendOtp(ph, code);
+      ctx.sendOtp(ph, code, channel);
       return { sent: true, existing: !!exist, dev: ctx.otpDev ? code : undefined };
     },
 
@@ -231,7 +234,7 @@
         need(v && v.available, 'صنف في سلتك لم يعد متوفرًا. احذفه ثم أعد المحاولة');
         const qty = Number(i.qty);
         need(Number.isInteger(qty) && qty >= 1 && qty <= 999, 'الكمية من 1 إلى 999');
-        (bySection[p.section] = bySection[p.section] || []).push({ pid: p.id, vid: v.id, name: p.name, variant: v.name, qty, price: price(v), image: p.image });
+        (bySection[p.section] = bySection[p.section] || []).push({ pid: p.id, vid: v.id, name: p.name, variant: v.name, qty, price: price(v), orig: v.price, image: p.image });
       }
       const base = {
         name: ctx.customer.name, phone: ctx.customer.phone, customerId: ctx.customer.id,
@@ -242,6 +245,7 @@
       base.address = base.fulfil === 'delivery' ? text(a.address, 200) : '';
       need(base.fulfil === 'pickup' || base.address.length >= 5, 'اكتب عنوان التوصيل');
       const sections = Object.keys(bySection);
+      need(sections.length === 1, 'كل قسم له سلة وطلب وفاتورة منفصلة. أتمم طلب كل قسم على حدة');
       const open = s.orders.filter(x => x.phone === base.phone && (x.status === 'reserved' || x.status === 'review')).length;
       need(open + sections.length <= s.settings.maxActivePerPhone, 'لديك طلبات مفتوحة بالحد الأعلى. استلمها أو ألغها أولًا');
       const pay = a.pay || {};
@@ -444,7 +448,7 @@
       });
       Object.assign(s.settings, {
         storeName: text(x.storeName, 40) || 'جبلي', currency: text(x.currency, 20) || 'ر.ي',
-        phones: String(x.phones || '').split(/[\n,،]+/).map(v => digits(v).replace(/[^\d+]/g, '')).filter(v => v.length >= 6).slice(0, 6),
+        phones: String(x.phones || '').split(/\n+/).map(l => { const [n, ...r] = l.split('|'); return { number: digits(n).replace(/[^\d+]/g, ''), role: text(r.join('|'), 60) }; }).filter(v => v.number.length >= 6).slice(0, 6),
         phone: text(x.phone, 20), whatsapp: digits(text(x.whatsapp, 20)).replace(/[^\d]/g, ''), email: text(x.email, 80),
         mapUrl: /^https:\/\//.test(text(x.mapUrl, 300)) ? text(x.mapUrl, 300) : '',
         reserveDays: days, maxActivePerPhone: max, pickupNote: text(x.pickupNote, 200), accounts
@@ -505,7 +509,7 @@
       { id: 'ex-food', kind: 'exchange', section: 'food', provider: '', number: '', holder: '' },
       { id: 'ex-build', kind: 'exchange', section: 'build', provider: '', number: '', holder: '' }
     ];
-    Object.assign(s.settings, { phones: ['772725383', '771415763', '771622685'], whatsapp: '967772725383', email: 'jabali.store.help@gmail.com' });
+    Object.assign(s.settings, { phones: [{ number: '772725383', role: 'مسؤول مبيعات المواد الغذائية' }, { number: '771415763', role: 'مسؤول المشتريات ومبيعات مواد البناء' }, { number: '771622685', role: 'مسؤول مبيعات مواد البناء' }], whatsapp: '967772725383', email: 'jabali.store.help@gmail.com' });
   }
 
   return { createState, run, login, prepare, weakHash, customerFor, normPhone, WALLET_APPS, seedDemo, Fail, SECTIONS, PROVIDERS, PERMS, price, OWNER };

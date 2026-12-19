@@ -1,0 +1,8 @@
+data/
+node_modules/
+.build-outputs/
+APK_DOWNLOAD/
+ios/Web/
+ios/Jabali.xcodeproj/
+demo.html
+*.apk

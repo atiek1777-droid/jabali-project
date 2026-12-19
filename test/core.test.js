@@ -7,6 +7,7 @@ const Core = require('../core');
 const Catalog = require('../catalog');
 const { createServer } = require('../server');
 
+const PW = require('node:crypto').randomUUID();
 const setup = () => { const s = Core.createState(); Core.seedDemo(s); return s; };
 const OWNER = { admin: Core.OWNER };
 const find = (s, name) => s.products.find(p => p.name === name);
@@ -40,18 +41,14 @@ test('السعر يحسبه الخادم لا الزبون', () => {
   assert.equal(buy(s, [{ ...l, price: 1 }], { total: 1 }).orders[0].order.total, 11000);
 });
 
-test('سلة من قسمين تنقسم إلى طلبين، لكل قسم محفظته', () => {
+test('كل قسم له طلب وفاتورة ومحفظة منفصلة، ولا خلط بين القسمين', () => {
   const s = setup();
-  const r = buy(s, [line(s, 'أسمنت الوطنية'), line(s, 'أرز بسمتي', 2)], {
-    method: 'wallet', pay: { build: { accountId: 'acc-build', txRef: 'B-1001' }, food: { accountId: 'acc-food', txRef: 'F-2002' } }
-  });
-  assert.equal(r.orders.length, 2);
-  const by = Object.fromEntries(r.orders.map(x => [x.order.section, x.order]));
-  assert.equal(by.build.account.number, '771415763');
-  assert.equal(by.food.account.number, '772725383');
-  assert.equal(by.build.total, 5500); assert.equal(by.food.total, 90000);
-  assert.equal(by.build.group, by.food.group);
-  assert.ok(r.orders.every(x => x.key && x.order.status === 'review'));
+  assert.throws(() => buy(s, [line(s, 'أسمنت الوطنية'), line(s, 'أرز بسمتي')]), /منفصلة/);
+  const b = buy(s, [line(s, 'أسمنت الوطنية')], { method: 'wallet', pay: { build: { accountId: 'acc-build', txRef: 'B-1001' } } }).orders[0].order;
+  const f = buy(s, [line(s, 'أرز بسمتي', 2)], { method: 'wallet', pay: { food: { accountId: 'acc-food', txRef: 'F-2002' } } }).orders[0].order;
+  assert.equal(b.account.number, '771415763'); assert.equal(f.account.number, '772725383');
+  assert.equal(b.total, 5500); assert.equal(f.total, 90000);
+  assert.notEqual(b.id, f.id);
 });
 
 test('محفظة قسم لا تُقبل لقسم آخر، ورقم العملية لا يتكرر', () => {
@@ -141,14 +138,14 @@ test('السرعة: 20 ألف صنف، استيراد وبحث', () => {
 
 test('الخادم: الدخول والصلاحيات عبر HTTP وحفظ الصور', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
-  const server = createServer({ password: 'secret-pass', dataDir: dir, otpMode: 'dev', env: {} });
+  const server = createServer({ password: PW, dataDir: dir, otpMode: 'dev', env: {} });
   await new Promise(r => server.listen(0, r));
   const base = 'http://localhost:' + server.address().port;
   const post = (a, body, token = '') => fetch(`${base}/api/${a}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
   const ok = async (a, b, t) => { const r = await post(a, b, t); assert.equal(r.status, 200, a); return (await r.json()).result; };
   assert.equal((await post('adminData', {})).status, 400);
   assert.equal((await post('login', { password: 'wrong' })).status, 401);
-  const { token } = await ok('login', { password: 'secret-pass' });
+  const { token } = await ok('login', { password: PW });
   assert.equal((await ok('catalog', { section: 'all' })).total, 77);
   await ok('saveAdmin', { name: 'موظف', code: 'staff-999', perms: ['prices'], sections: ['food'] }, token);
   assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir, 'db.json'))).admins).includes('staff-999'), false);
@@ -209,4 +206,28 @@ test('تنبيه الكاشير: التغذية تكشف الطلب الجديد
   const food = { admin: { name: 'غذائية', owner: false, perms: ['orders'], sections: ['food'] } };
   assert.equal(Core.run(s, 'feed', {}, food).result.max, 0);
   assert.throws(() => Core.run(s, 'feed', {}, { admin: { name: 'س', perms: ['prices'], sections: ['food'] } }), /صلاحية/);
+});
+
+test('الأرقام الدولية وقناة واتساب لرمز التأكيد', () => {
+  const s = setup(), sent = [], ctx = { sendOtp: (p, c, ch) => sent.push([p, ch]), otpChannels: ['sms', 'whatsapp'], hash: Core.weakHash };
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '9671234', name: 'علي أحمد محمد الجبلي' }, ctx), /هاتف|يمني/);
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '96712345678', name: 'علي أحمد محمد الجبلي' }, ctx), /يمني/);
+  Core.run(s, 'otpRequest', { phone: '+966501234567', name: 'علي أحمد محمد الجبلي', channel: 'whatsapp' }, ctx);
+  assert.deepEqual(sent[0], ['966501234567', 'whatsapp']);
+  Core.run(s, 'otpRequest', { phone: '905321234567', name: 'علي أحمد محمد الجبلي' }, ctx);
+  assert.equal(sent[1][1], 'sms');
+  assert.throws(() => Core.run(s, 'otpRequest', { phone: '905329999999', name: 'علي أحمد محمد الجبلي', channel: 'whatsapp' }, { ...ctx, otpChannels: ['sms'] }), /واتساب/);
+  assert.deepEqual(Core.run(s, 'settings', {}, { otpChannels: ['sms', 'whatsapp'] }).result.otpChannels, ['sms', 'whatsapp']);
+});
+
+test('الفاتورة تحفظ السعر الأصلي والمخفَّض، وأدوار أرقام التواصل', () => {
+  const s = setup(), rice = find(s, 'أرز بسمتي');
+  Core.run(s, 'setPrice', { pid: rice.id, vid: rice.variants[0].id, price: 45000, sale: 40000 }, OWNER);
+  const it = buy(s, [line(s, 'أرز بسمتي', 2)]).orders[0].order.items[0];
+  assert.equal(it.orig, 45000); assert.equal(it.price, 40000);
+  const roles = Core.run(s, 'settings', {}).result.phones;
+  assert.equal(roles[0].number, '772725383'); assert.match(roles[0].role, /الغذائية/); assert.match(roles[1].role, /المشتريات/); assert.match(roles[2].role, /مواد البناء/);
+  const set = Core.run(s, 'adminData', {}, OWNER).result.settings;
+  Core.run(s, 'saveSettings', { settings: { ...set, phones: '772725383 | أ\n771415763 | ب' } }, OWNER);
+  assert.deepEqual(Core.run(s, 'settings', {}).result.phones.map(x => x.role), ['أ', 'ب']);
 });

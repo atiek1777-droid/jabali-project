@@ -6,6 +6,7 @@ const SECTIONS = { build: 'مواد البناء', food: 'المواد الغذ�
 const STATUS = { reserved: 'محجوز، بانتظار استلامك', review: 'بانتظار تأكيد التحويل', paid: 'تم تأكيد الدفع', collected: 'تم الاستلام', cancelled: 'ملغى', expired: 'انتهت مدة الحجز', rejected: 'لم يتأكد التحويل', refunded: 'مسترجع' };
 const ACTIONS = { collected: 'تم التسليم', cancelled: 'إلغاء', paid: 'تم الدفع واعتماد الطلب', rejected: 'لم يصل المبلغ', refunded: 'تم استرجاع المبلغ' };
 const TYPES = { complaint: 'شكوى', return: 'استرجاع قطعة', question: 'استفسار', message: 'رسالة' };
+const COUNTRIES = [['967', 'اليمن'], ['966', 'السعودية'], ['971', 'الإمارات'], ['965', 'الكويت'], ['974', 'قطر'], ['968', 'عُمان'], ['973', 'البحرين'], ['20', 'مصر'], ['962', 'الأردن'], ['964', 'العراق'], ['249', 'السودان'], ['90', 'تركيا'], ['44', 'بريطانيا'], ['49', 'ألمانيا'], ['33', 'فرنسا'], ['39', 'إيطاليا'], ['1', 'أمريكا وكندا'], ['60', 'ماليزيا'], ['62', 'إندونيسيا'], ['91', 'الهند']];
 const ICONS = {
   user: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-8 15-8 16 0', heart: 'M12 20S3 14.5 3 8.5C3 4 9 3 12 7c3-4 9-3 9 1.5 0 6-9 11.5-9 11.5z',
   menu: 'M4 6h16M4 12h16M4 18h16', bell: 'M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4', grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
@@ -17,6 +18,7 @@ const ICONS = {
   build: 'M3 6h18v12H3zM3 12h18M12 6v6M8 12v6M16 12v6', food: 'M5 9h14l-1 12H6zM8 9a4 4 0 018 0M9 14h6', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4', back: 'M9 5l7 7-7 7', go: 'M15 5l-7 7 7 7', clock: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2',
   check: 'M4 12l5 5L20 6', x: 'M6 6l12 12M18 6L6 18', wallet: 'M3 7h16v13H3zM3 7l13-4v4M15 13h4', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
+  down: 'M6 9l6 6 6-6', scan: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 10h8v4H8z',
   doc: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6', share: 'M4 12v7h16v-7M12 3v12M8 7l4-4 4 4', copy: 'M8 8h12v12H8zM4 16V4h12', info: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7h.01'
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -59,10 +61,11 @@ const credit = () => `<p class="credit">بكل فخر، تم التطوير بو
 function nav() {
   const cur = location.hash.split('/')[1] || '';
   const count = cart.reduce((n, i) => n + i.qty, 0);
-  $('#nav').hidden = !['', 's', 'orders', 'fav', 'account', 'more'].includes(cur);
-  $('#nav').innerHTML = [['account', 'حسابي', 'user'], ['fav', 'المفضلة', 'heart'], ['', 'الرئيسية', 'home'], ['orders', 'طلباتي', 'list'], ['more', 'المزيد', 'menu']]
-    .map(([r, t, i]) => `<a href="#/${r}" ${cur === r || (r === '' && cur === 's') ? 'aria-current="page"' : ''}>${icon(i)}${t}</a>`).join('');
-  $('#bar').innerHTML = count && ['', 's', 'fav', 'offers'].includes(cur) ? `<a class="fab" href="#/cart" aria-label="السلة، ${count} أصناف">${icon('cart')}<span class="count">${count}</span></a>` : '';
+  $('#nav').hidden = !['', 's', 'orders', 'fav', 'account', 'more', 'cart', 'offers'].includes(cur);
+  const on = r => cur === r || (r === '' && ['s', 'offers'].includes(cur));
+  $('#nav').innerHTML = [['account', 'حسابي', 'user'], ['cart', 'السلة', 'cart'], ['', 'الرئيسية', 'home'], ['fav', 'المفضلة', 'heart'], ['more', 'المزيد', 'grid']]
+    .map(([r, t, i]) => `<a href="#/${r}" class="${r === '' ? 'home-btn' : ''}" ${on(r) ? 'aria-current="page"' : ''}>${icon(i)}<span>${t}</span>${r === 'cart' && count ? `<em class="count">${count}</em>` : ''}</a>`).join('');
+  $('#bar').innerHTML = '';
 }
 
 const card = (p, n = 0) => {
@@ -128,15 +131,25 @@ const pages = {
   async home() {
     const d = await Api.call('home');
     view.items = d.items; view.more = false; view.q = ''; view.section = 'all'; view.cat = ''; view.key = '';
-    return `<div class="head home">${iconBtn('menu', 'المزيد', 'href="#/more"')}<h1><img src="${ASSET('logo.jpg')}" alt="${h(settings.storeName)}" width="196" height="58"></h1>${iconBtn('bell', 'تحديثات طلباتي', 'href="#/orders"')}</div>
-      <div class="search">${icon('search')}<input id="q" type="search" placeholder="ابحث عن صنف أو تصنيف..." aria-label="ابحث عن صنف أو تصنيف" enterkeyhint="search"></div>
+    const keys = Store.get('v5:orders', []);
+    let active = 0;
+    if (keys.length || settings.me) { try { active = (await Api.call('myOrders', { keys })).filter(o => ['review', 'reserved', 'paid'].includes(o.status) && o.stage < 3).length; } catch { /* ignore */ } }
+    const feat = [['c_oil', 'الزيوت', 'food', 'السكر والزيوت'], ['c_water', 'المياه', 'food', 'الحلويات والمشروبات'], ['c_rice', 'الأرز', 'food', 'الأرز والدقيق'], ['c_iron', 'الحديد', 'build', 'الحديد'], ['c_cement', 'الأسمنت', 'build', 'الأسمنت']];
+    const zone = (href, label, act) => act ? `<button class="zone" data-act="${act}" aria-label="${label}"></button>` : `<a class="zone" href="${href}" aria-label="${label}"></a>`;
+    return `<div class="top"><img class="vl" src="${ASSET('h_left.jpg')}" alt=""><img class="vr" src="${ASSET('h_right.jpg')}" alt="">
+        <div class="bar" dir="ltr"><button class="pill" data-act="loc">${icon('pin')}<b>ذمار – عتمة</b>${icon('down')}</button>
+          <span class="grow"></span><a class="rb" href="#/orders" aria-label="طلباتي${active ? '، ' + active + ' نشطة' : ''}">${icon('bell')}${active ? `<em class="count">${active}</em>` : ''}</a><a class="rb" href="#/more" aria-label="المزيد">${icon('menu')}</a></div>
+        <img class="logo" src="${ASSET('logo.jpg')}" alt="${h(settings.storeName)}" width="380" height="129">
+        <div class="search">${icon('search')}<input id="q" type="search" placeholder="ابحث عن منتج أو تصنيف..." aria-label="ابحث عن منتج أو تصنيف" enterkeyhint="search"><button class="scan" data-act="focusSearch" aria-label="بحث">${icon('scan')}</button></div></div>
       <div id="list"></div>
       <div id="homebody">
-        <div class="cards">${section('food', SECTIONS.food)}${section('build', SECTIONS.build)}</div>
-        <a class="banner" href="#/offers"><div><b>مواد غذائية ومواد بناء</b><span>بجودة عالية وأسعار مناسبة</span></div>${d.items.slice(0, 3).map(p => `<img src="${h(p.image)}" alt="" width="64" height="64">`).join('')}</a>
-        <h2 class="star">${icon('star')} أقسام مميزة</h2><div class="cats">${d.featured.map(bubble).join('')}</div>
-        <h2>${d.sale ? 'أحدث العروض' : 'أحدث الأصناف'}</h2><div class="rail">${d.items.map(card).join('')}</div>
-        </div>`;
+        <a class="pic-link hero-img" href="#/s/food"><img src="${ASSET('hero.jpg')}" alt="تسوق بذكاء وبأفضل الأسعار" width="900" height="282"></a>
+        <div class="tiles"><a class="pic-link" href="#/s/food"><img src="${ASSET('tile_food.jpg')}" alt="المواد الغذائية: كل احتياجاتك اليومية" width="432" height="342"></a><a class="pic-link" href="#/s/build"><img src="${ASSET('tile_build.jpg')}" alt="مواد البناء: جودة تبني مستقبلك" width="432" height="342"></a></div>
+        <div class="feat"><img src="${ASSET('feat.jpg')}" alt="" width="898" height="108">${zone('#/more', 'مميزات وأقسام')}${zone('', 'دفع آمن', 'toastPay')}${zone('', 'التوصيل السريع', 'toastDeliver')}${zone('#/offers', 'عروض خاصة')}${zone('#/contact', 'الدعم الفني')}</div>
+        <h2 class="featured"><span>${icon('star')} أقسام مميزة</span></h2>
+        <div class="rail cards5">${feat.map(([f, n, sec, cat]) => `<a class="pic-link" href="#/s/${sec}/${encodeURIComponent(cat)}" aria-label="${n}"><img src="${ASSET(f + '.jpg')}" alt="${n}" width="174" height="199" loading="lazy"></a>`).join('')}</div>
+        <a class="pic-link" href="#/s/food"><img src="${ASSET('deliver.jpg')}" alt="التوصيل السريع لجميع مناطق ذمار" width="898" height="162" loading="lazy"></a>
+      </div>`;
   },
 
   async offers() {
@@ -176,32 +189,42 @@ const pages = {
 
   async cart() {
     if (!cart.length) return head('سلة التسوق', '#/') + empty('سلتك فارغة. اختر قسمًا وأضف أول صنف', browse, 'cart');
-    const total = selected().reduce((t, i) => t + i.price * i.qty, 0);
-    return `${head('سلة التسوق', '#/')}${cart.map((i, n) => `<div class="row cartrow">
-      <input type="checkbox" class="check" data-n="${n}" ${i.sel === false ? '' : 'checked'} aria-label="اختيار ${h(i.name)}">
-      <div><h3>${h(i.name)}</h3><p class="soft">${h(i.variant)}</p><p class="price">${money(i.price * i.qty)}</p>
-        <div class="qty"><button data-act="qty" data-n="${n}" data-d="1" aria-label="زد الكمية">${icon('plus')}</button><b>${i.qty}</b>
-        <button data-act="qty" data-n="${n}" data-d="-1" aria-label="أنقص الكمية">${icon('minus')}</button>
-        <button data-act="remove" data-n="${n}" aria-label="احذف من السلة">${icon('trash')}</button></div></div>
-      ${pic({ image: i.image, name: i.name })}</div>`).join('')}
-      <p class="total"><span>إجمالي السلة</span><b>${money(total)}</b></p>
-      ${selected().length ? `<a class="btn main wide" href="#/checkout">${icon('lock')}إتمام الطلب</a><a class="btn wide" href="#/quote">${icon('doc')}تصدير السلة كفاتورة PDF</a>` : '<p class="soft">اختر صنفًا واحدًا على الأقل لإتمام الطلب</p>'}`;
+    const secs = ['food', 'build'].filter(k => cart.some(i => i.section === k));
+    const group = k => {
+      const list = cart.map((i, n) => [i, n]).filter(([i]) => i.section === k), sel = list.filter(([i]) => i.sel !== false);
+      const tot = sel.reduce((t, [i]) => t + i.price * i.qty, 0);
+      return `<h2 class="sec-title ${k}">${icon(k)} ${SECTIONS[k]}</h2>${list.map(([i, n]) => `<div class="row cartrow">
+        <input type="checkbox" class="check" data-n="${n}" ${i.sel === false ? '' : 'checked'} aria-label="اختيار ${h(i.name)}">
+        <div><h3>${h(i.name)}</h3><p class="soft">${h(i.variant)}</p><p class="price">${money(i.price * i.qty)}</p>
+          <div class="qty"><button data-act="qty" data-n="${n}" data-d="1" aria-label="زد الكمية">${icon('plus')}</button><b>${i.qty}</b>
+          <button data-act="qty" data-n="${n}" data-d="-1" aria-label="أنقص الكمية">${icon('minus')}</button>
+          <button data-act="remove" data-n="${n}" aria-label="احذف من السلة">${icon('trash')}</button></div></div>
+        ${pic({ image: i.image, name: i.name })}</div>`).join('')}
+        <p class="total"><span>إجمالي ${SECTIONS[k]}</span><b>${money(tot)}</b></p>
+        ${sel.length ? `<a class="btn main wide" href="#/checkout/${k}">${icon('lock')}إتمام طلب ${SECTIONS[k]}</a>` : '<p class="soft">اختر صنفًا واحدًا على الأقل لإتمام الطلب</p>'}`;
+    };
+    return `${head('سلة التسوق', '#/')}${secs.length > 1 ? '<p class="soft">لكل قسم سلة وفاتورة ومحفظة دفع منفصلة، فأتمم طلب كل قسم على حدة.</p>' : ''}${secs.map(group).join('')}
+      <a class="btn wide" href="#/quote">${icon('doc')}تصدير السلة كفاتورة PDF</a>`;
   },
 
   async login() {
     const o = view.otp || { step: 1 };
+    const ch = settings.otpChannels || ['sms'];
     return `${head('تسجيل الدخول', '#/')}<p class="soft">سجّل برقم هاتفك لإتمام الطلب. نرسل لك رمز تأكيد من 6 أرقام.</p>
-      ${o.step === 1 ? `${field('lname', 'الاسم الرباعي (للتسجيل لأول مرة)', form.lname, 'autocomplete="name"')}${field('lphone', 'رقم الهاتف (مع رمز الدولة إن كنت خارج اليمن)', form.lphone, 'type="tel" autocomplete="tel"')}
-        <button class="main wide" data-act="otpSend">إرسال رمز التأكيد</button>`
-      : `<p>أُرسل الرمز إلى <bdi>${h(o.phone)}</bdi></p>${o.dev ? `<p class="demo">رمز تجريبي (وضع التجربة): <b>${h(o.dev)}</b></p>` : ''}
+      ${o.step === 1 ? `${field('lname', 'الاسم الرباعي (للتسجيل لأول مرة)', form.lname, 'autocomplete="name"')}
+        <label>الدولة<select id="lcc">${COUNTRIES.map(([c, n]) => `<option value="${c}" ${(form.lcc || '967') === c ? 'selected' : ''}>${n} (+${c})</option>`).join('')}</select></label>
+        ${field('lphone', 'رقم الهاتف بدون رمز الدولة', form.lphone, 'type="tel" autocomplete="tel-national" inputmode="numeric"')}
+        ${ch.includes('sms') ? `<button class="main wide" data-act="otpSend" data-ch="sms">إرسال الرمز برسالة نصية</button>` : ''}
+        ${ch.includes('whatsapp') ? `<button class="call wide" data-act="otpSend" data-ch="whatsapp">${icon('chat')}إرسال الرمز عبر واتساب</button>` : ''}`
+      : `<p>أُرسل الرمز إلى <bdi dir="ltr">+${h(o.phone)}</bdi> ${o.channel === 'whatsapp' ? 'عبر واتساب' : 'برسالة نصية'}</p>${o.dev ? `<p class="demo">رمز تجريبي (وضع التجربة): <b>${h(o.dev)}</b></p>` : ''}
         ${field('lcode', 'رمز التأكيد', '', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"')}
-        <button class="main wide" data-act="otpCheck">تأكيد ودخول</button><button class="wide" data-act="otpBack">تغيير الرقم</button>`}`;
+        <button class="main wide" data-act="otpCheck">تأكيد ودخول</button><button class="wide" data-act="otpBack">تغيير الرقم أو الطريقة</button>`}`;
   },
 
-  async checkout() {
-    if (!selected().length) return pages.cart();
-    if (!settings.me) { view.next = '#/checkout'; return pages.login(); }
-    const totals = sectionTotals(), secs = Object.keys(totals);
+  async checkout(sec) {
+    if (!SECTIONS[sec] || !selected().some(i => i.section === sec)) return pages.cart();
+    if (!settings.me) { view.next = '#/checkout/' + sec; return pages.login(); }
+    const secs = [sec], totals = { [sec]: selected().filter(i => i.section === sec).reduce((t, i) => t + i.price * i.qty, 0) };
     const total = secs.reduce((t, k) => t + totals[k], 0);
     const accs = (k, kind) => settings.accounts.filter(a => a.section === k && (a.kind || 'wallet') === kind);
     const avail = kind => secs.every(k => accs(k, kind).length);
@@ -219,7 +242,7 @@ const pages = {
         <button data-act="copy" data-v="${h(pick.number)}">${icon('copy')}نسخ الرقم</button>
         ${field('tx_' + k, ex ? 'رقم الحوالة' : 'رقم عملية التحويل', form['tx_' + k], 'autocomplete="off"')}</div>`;
     };
-    return `${head('إتمام الطلب', '#/cart')}
+    return `${head('إتمام طلب ' + SECTIONS[sec], '#/cart')}
       <p class="soft">الطلب باسم: <b>${h(settings.me.name)}</b> · <bdi>${h(settings.me.phone)}</bdi></p>
       <fieldset><legend>طريقة الاستلام</legend><div class="ways">${way('delivery', 'truck', 'التوصيل')}${way('pickup', 'store', 'الاستلام من المتجر')}</div></fieldset>
       ${fulfil === 'delivery' ? field('address', 'عنوان التوصيل', form.address, 'autocomplete="street-address"') : ''}
@@ -232,8 +255,7 @@ const pages = {
       ${method === 'wallet' ? `<p class="soft">افتح تطبيق محفظتك لإجراء التحويل:</p><div class="wapps">${settings.walletApps.map(w => `<a class="wapp" href="${h(w.url)}" target="_blank" rel="noopener"><i>${h(w.name[0])}</i><b>${h(w.name)}</b><small>فتح التطبيق</small></a>`).join('')}</div>` : ''}
       ${method !== 'reserve' ? secs.map(k => pay(k, method)).join('') : ''}
       <label>ملاحظات إضافية (اختياري)<textarea id="note" placeholder="اكتب ملاحظاتك هنا...">${h(form.note)}</textarea></label>
-      ${secs.length > 1 ? `<p class="soft">سلتك من قسمين، فتصلك فاتورتان منفصلتان.</p>` : ''}
-      <p class="total"><span>الإجمالي</span><b>${money(total)}</b></p>
+            <p class="total"><span>الإجمالي</span><b>${money(total)}</b></p>
       <button class="main wide" data-act="order">${icon('check')}تأكيد الطلب</button>`;
   },
 
@@ -242,12 +264,13 @@ const pages = {
     if (!secs.length) return pages.cart();
     const orders = secs.map(k => { const items = selected().filter(i => i.section === k); return { quote: true, id: 0, section: k, name: settings.me?.name || '', phone: settings.me?.phone || '', items, total: items.reduce((t, i) => t + i.price * i.qty, 0), currency: settings.currency, createdAt: Date.now(), method: 'reserve', fulfil: 'pickup', status: 'reserved', stage: 0 }; });
     view.invoices = orders;
-    return `${head('عرض سعر', '#/cart')}<div id="invbox"><div class="skel"></div></div><button class="main wide" data-act="saveInvoice" data-k="pdf">${icon('doc')}تحميل عرض السعر PDF</button><button class="wide" data-act="saveInvoice" data-k="png">${icon('share')}حفظ كصورة</button><a class="btn wide" href="#/checkout">${icon('lock')}إتمام الطلب</a>`;
+    return `${head('عرض سعر', '#/cart')}<div id="invbox"><div class="skel"></div></div><button class="main wide" data-act="saveInvoice" data-k="pdf">${icon('doc')}تحميل عرض السعر PDF</button><button class="wide" data-act="saveInvoice" data-k="png">${icon('share')}حفظ كصورة</button><a class="btn wide" href="#/cart">${icon('cart')}العودة للسلة</a>`;
   },
 
   async invoice(ids) {
     const keys = Store.get('v5:orders', []).filter(k => String(ids).split('-').includes(String(k.id)));
-    const orders = keys.length ? (await Api.call('myOrders', { keys })).reverse() : [];
+    const want = String(ids).split('-');
+    const orders = keys.length ? (await Api.call('myOrders', { keys })).filter(o => want.includes(String(o.id))).reverse() : [];
     view.invoices = orders;
     if (!orders.length) return head('الفاتورة', '#/orders') + empty('لم نجد هذه الفاتورة', browse, 'doc');
     return `${head(orders.length > 1 ? 'الفواتير' : 'الفاتورة', '#/orders')}<div id="invbox"><div class="skel"></div></div>
@@ -309,12 +332,12 @@ const pages = {
   },
 
   async contact() {
-    const s = settings, phones = s.phones?.length ? s.phones : [s.phone].filter(Boolean);
+    const s = settings, phones = (s.phones || []).map(x => (typeof x === 'string' ? { number: x, role: '' } : x));
     const link = (cls, i, label, href) => href
       ? `<a class="${cls}" href="${h(href)}" aria-label="${label}" target="_blank" rel="noopener">${icon(i)}${cls.includes('sq') ? '' : label}</a>`
       : `<button class="${cls}" data-act="missing" aria-label="${label}">${icon(i)}${cls.includes('sq') ? '' : label}</button>`;
     return `${head('تواصل معنا', '#/more')}<div class="center support">${icon('headset')}<h2>خدمة العملاء والاستفسارات</h2><p>نحن هنا لخدمتكم دائمًا</p></div>
-      ${phones.map(n => `<div class="row line"><b><bdi dir="ltr">${h(n)}</bdi></b><span class="acts"><a class="btn call" href="tel:${h(n)}" aria-label="اتصال بالرقم ${h(n)}">${icon('phone')}اتصال</a><a class="btn sq wa" href="https://wa.me/${h(n.startsWith('967') ? n : '967' + n.replace(/^0/, ''))}" target="_blank" rel="noopener" aria-label="واتساب ${h(n)}">${icon('chat')}</a></span></div>`).join('')}
+      ${phones.map(n => `<div class="row line"><div><b><bdi dir="ltr">${h(n.number)}</bdi></b>${n.role ? `<p class="soft">${h(n.role)}</p>` : ''}</div><span class="acts"><a class="btn call" href="tel:${h(n.number)}" aria-label="اتصال بالرقم ${h(n.number)}">${icon('phone')}اتصال</a><a class="btn sq wa" href="https://wa.me/${h(n.number.startsWith('967') ? n.number : '967' + n.number.replace(/^0/, ''))}" target="_blank" rel="noopener" aria-label="واتساب ${h(n.number)}">${icon('chat')}</a></span></div>`).join('')}
       <a class="btn main wide" href="#/ticket/message">${icon('mail')}أرسل رسالة</a>
       <a class="btn outline wide" href="#/ticket/complaint">${icon('pen')}إرسال شكوى</a>
       <p class="or">أو عبر</p><div class="squares">
@@ -403,7 +426,7 @@ const adminTabs = {
     return field('sname', 'اسم المتجر', s.storeName) + field('scur', 'العملة', s.currency) +
       field('sdays', 'مدة الحجز بالأيام (2 إلى 7)', s.reserveDays, 'inputmode="numeric"') +
       field('smax', 'أقصى طلبات مفتوحة لكل رقم', s.maxActivePerPhone, 'inputmode="numeric"') + field('spick', 'ملاحظة الاستلام', s.pickupNote) +
-      '<h2>التواصل</h2>' + `<label>أرقام خدمة العملاء (رقم في كل سطر)<textarea id="sphones">${h((s.phones || []).join('\n'))}</textarea></label>` + field('stel', 'رقم الاتصال الاحتياطي', s.phone, 'type="tel"') + field('swa', 'واتساب مع رمز الدولة', s.whatsapp, 'type="tel"') +
+      '<h2>التواصل</h2>' + `<label>أرقام خدمة العملاء (سطر لكل رقم: الرقم | الدور)<textarea id="sphones">${h((s.phones || []).map(x => typeof x === 'string' ? x : x.number + ' | ' + x.role).join('\n'))}</textarea></label>` + field('stel', 'رقم الاتصال الاحتياطي', s.phone, 'type="tel"') + field('swa', 'واتساب مع رمز الدولة', s.whatsapp, 'type="tel"') +
       field('smail', 'البريد', s.email, 'type="email"') + field('smap', 'رابط الموقع على الخريطة (https)', s.mapUrl) +
       '<h2>حسابات استلام الأموال</h2><p class="soft">لكل قسم محفظة أو أكثر وحساب حوالة صرافة. يرى الزبون حسابات القسم الذي اشترى منه فقط. الحساب بلا رقم لا يظهر.</p>' +
       view.accounts.map(acc).join('') + `<button data-act="addAcc">${icon('plus')}إضافة حساب محفظة</button>` +
@@ -507,7 +530,7 @@ const shrink = file => new Promise((done, fail) => {
 });
 
 function fly(from, image) {
-  const to = ($('.fab') || $('#nav'))?.getBoundingClientRect();
+  const to = $('#nav a[href="#/cart"]')?.getBoundingClientRect();
   if (still || !from || !to?.width || !image) return;
   const el = document.createElement('img');
   el.src = image; el.alt = ''; el.className = 'fly';
@@ -600,7 +623,8 @@ async function invoiceCanvas(o) {
     T(String(i + 1), 747, ry + 42, 28, '700', ink, 'center');
     if (it) {
       T(it.name, 708, ry + 30, 26, '700', ink, 'right', 210); T(it.variant, 708, ry + 54, 19, '400', '#555', 'right', 210);
-      T(String(it.qty), 430, ry + 42, 28, '700', ink, 'center'); T(n(it.price), 290, ry + 42, 25, '400', ink, 'center', 150); T(n(it.price * it.qty), 123, ry + 42, 25, '700', ink, 'center', 164);
+      T(String(it.qty), 430, ry + 42, 28, '700', ink, 'center'); T(n(it.price), 290, ry + (it.orig > it.price ? 33 : 42), 25, '400', ink, 'center', 150);
+      if (it.orig > it.price) { T(n(it.orig), 290, ry + 56, 18, '400', '#888', 'center', 150); c.font = '400 18px Cairo'; const ow = Math.min(150, c.measureText(n(it.orig)).width); c.strokeStyle = '#888'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(290 - ow / 2, ry + 51); c.lineTo(290 + ow / 2, ry + 51); c.stroke(); c.strokeStyle = maroon; c.lineWidth = 2.5; } T(n(it.price * it.qty), 123, ry + 42, 25, '700', ink, 'center', 164);
     }
   }
   [718, 490, 370, 210].forEach(x => { c.beginPath(); c.moveTo(x, ty + HH); c.lineTo(x, ty + HH + rows * RH); c.stroke(); });
@@ -608,8 +632,8 @@ async function invoiceCanvas(o) {
   y = ty + HH + rows * RH + 44;
 
   /* ملخص الحساب */
-  const sub = o.items.reduce((t, i) => t + i.price * i.qty, 0);
-  [['الإجمالي الفرعي', n(sub) + cur], ['الخصم', '0' + cur], ['رسوم التوصيل', '0' + cur]].forEach(([l, v]) => {
+  const orig = o.items.reduce((t, i) => t + (i.orig || i.price) * i.qty, 0), after = o.items.reduce((t, i) => t + i.price * i.qty, 0);
+  [['الإجمالي الفرعي', n(orig) + cur], ['الخصم', n(orig - after) + cur], ['بعد الخصم', n(after) + cur], ['رسوم التوصيل', '0' + cur]].forEach(([l, v]) => {
     T(l + ' :', 728, y + 12, 34, '700', ink); box(38, y - 24, 382, 48, 12, gray); T(v, 229, y + 10, 28, '700', ink, 'center', 360); y += 58;
   });
   y += 2; box(38, y - 30, 738, 68, 14, maroon); box(46, y - 22, 372, 52, 10, '#fff');
@@ -756,10 +780,12 @@ const readAccounts = () => [...document.querySelectorAll('[data-i]')].map(r => (
 }));
 
 const acts = {
-  async otpSend() {
-    const r = await Api.call('otpRequest', { phone: val('lphone'), name: val('lname') });
-    form.lname = val('lname'); form.lphone = val('lphone'); saveForm();
-    view.otp = { step: 2, phone: val('lphone'), dev: r.dev }; return render(true);
+  async otpSend(b) {
+    const cc = val('lcc'), raw = val('lphone').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '').replace(/^0+/, ''), full = raw.startsWith(cc) && raw.length > 10 ? raw : cc + raw;
+    const channel = b.dataset.ch || 'sms';
+    const r = await Api.call('otpRequest', { phone: full, name: val('lname'), channel });
+    form.lname = val('lname'); form.lphone = val('lphone'); form.lcc = cc; saveForm();
+    view.otp = { step: 2, phone: full, dev: r.dev, channel }; return render(true);
   },
   async otpCheck() {
     const r = await Api.call('otpVerify', { phone: view.otp.phone, code: val('lcode') });
@@ -774,6 +800,10 @@ const acts = {
     deliver(f);
   },
   stopRing() { stopRing(); },
+  focusSearch() { $('#q')?.focus(); },
+  loc() { toast('التوصيل لجميع مناطق ذمار'); },
+  toastPay() { toast('الدفع عبر المحافظ الإلكترونية أو حوالة الصرافة، ونؤكده لك'); },
+  toastDeliver() { toast('توصيل سريع لجميع مناطق ذمار'); },
   openOrders() { stopRing(); view.tab = 'orders'; go('#/admin'); return render(); },
   retry: () => render(),
   cat(b) { view.cat = b.dataset.v; document.querySelectorAll('[data-act=cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); return refreshList(); },
@@ -793,7 +823,6 @@ const acts = {
     const from = $('.hero').getBoundingClientRect();
     addToCart(p, p.variants.find(v => v.id === vid), 1);
     fly(from, p.image); toast('أُضيف إلى السلة');
-    $('#bar').innerHTML = `<a class="fab" href="#/cart" aria-label="السلة">${icon('cart')}<span class="count">${cart.reduce((n, i) => n + i.qty, 0)}</span></a>`;
   },
   quick(b) {
     const p = view.items.find(x => x.id === +b.dataset.id);
@@ -814,7 +843,7 @@ const acts = {
   },
   missing: () => toast('لم تُضف الإدارة هذه الوسيلة بعد'),
   async order() {
-    const method = $('[name=method]:checked').value, fulfil = $('[name=fulfil]:checked').value, secs = Object.keys(sectionTotals());
+    const sec = location.hash.split('/')[2], method = $('[name=method]:checked').value, fulfil = $('[name=fulfil]:checked').value, secs = [sec];
     const checks = [];
     if (fulfil === 'delivery') checks.push(['address', val('address').length >= 5, 'اكتب عنوان التوصيل بوضوح']);
     if (method !== 'reserve') secs.forEach(k => checks.push(['tx_' + k, val('tx_' + k).length >= 4, method === 'exchange' ? 'اكتب رقم الحوالة من إيصال الصرّاف' : 'اكتب رقم العملية من إشعار المحفظة']));
@@ -828,9 +857,9 @@ const acts = {
     if (bad.length) return $('#' + bad[0][0]).focus();
     const pay = {};
     if (method !== 'reserve') secs.forEach(k => { pay[k] = { accountId: $(`[name=acc_${k}]:checked`)?.value || settings.accounts.find(a => a.section === k && (a.kind || 'wallet') === method && a.number).id, txRef: val('tx_' + k) }; });
-    const r = await Api.call('placeOrder', { ...form, method, fulfil, address: val('address'), note: val('note'), pay, items: selected().map(({ pid, vid, qty }) => ({ pid, vid, qty })) });
+    const r = await Api.call('placeOrder', { ...form, method, fulfil, address: val('address'), note: val('note'), pay, items: selected().filter(i => i.section === sec).map(({ pid, vid, qty }) => ({ pid, vid, qty })) });
     Store.set('v5:orders', [...Store.get('v5:orders', []), ...r.orders.map(x => ({ id: x.order.id, key: x.key }))]);
-    cart = cart.filter(i => i.sel === false);
+    cart = cart.filter(i => !(i.sel !== false && i.section === sec));
     secs.forEach(k => delete form['tx_' + k]); delete form.note; saveForm(); saveCart();
     celebrate(r.orders[0].order.status === 'reserved' ? 'تم الحجز' : 'وصلنا طلبك');
     go('#/invoice/' + r.orders.map(x => x.order.id).join('-'));
@@ -913,7 +942,7 @@ document.addEventListener('click', async e => {
 let searchTimer;
 document.addEventListener('input', e => {
   const t = e.target;
-  if (/^(lname|lphone)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
+  if (/^(lname|lphone|lcc)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
   if (t.getAttribute('aria-invalid') === 'true') { t.removeAttribute('aria-invalid'); t.nextElementSibling?.classList.contains('err') && t.nextElementSibling.remove(); }
   if (/^(recipientName|recipientPhone|address|note|tx_\w+)$/.test(t.id)) { form[t.id] = t.value; saveForm(); }
   if (t.id === 'q') { view.q = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(() => refreshList().catch(x => toast(x.message)), 200); }
